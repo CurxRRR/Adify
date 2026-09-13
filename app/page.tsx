@@ -291,9 +291,9 @@ export default function Home() {
 
   return (
     <main
-      className={`theme-${theme} min-h-screen bg-[var(--app-bg)] p-1.5 text-[var(--text)] transition-colors duration-300`}
+      className={`theme-${theme} min-h-screen bg-[var(--app-bg)] text-[var(--text)] transition-colors duration-300`}
     >
-      <header className="flex h-12 items-center justify-between rounded-lg border border-[var(--line)] bg-[var(--chrome)] px-4 shadow-[var(--shadow)]">
+      <header className="flex h-12 items-center justify-between border-b border-[var(--line)] bg-[var(--chrome)] px-4">
         <div className="flex items-center gap-3">
           <div className="grid size-7 place-items-center rounded-md bg-[var(--signal)] text-[var(--primary-foreground)]">
             <Box className="size-4" />
@@ -340,8 +340,8 @@ export default function Home() {
         </div>
       </header>
 
-      <div className="mt-1.5 grid min-h-[calc(100vh-4.125rem)] grid-cols-1 gap-1.5 xl:grid-cols-[minmax(0,1fr)_296px_316px]">
-        <section className="min-w-0 overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--workspace)] shadow-[var(--shadow)]">
+      <div className="grid min-h-[calc(100vh-3rem)] grid-cols-1 xl:grid-cols-[minmax(0,1fr)_296px_316px]">
+        <section className="min-w-0 overflow-hidden border-b border-[var(--line)] bg-[var(--workspace)] xl:border-r xl:border-b-0">
           <ModelPreview
             taskStatus={taskStatus}
             apps={apps}
@@ -479,15 +479,15 @@ function ModelPreview({
         </div>
       </div>
 
-      <div className="absolute inset-0 right-52">
+      <div className="absolute inset-0 right-40">
         <InteractiveModel cameraView={view} theme={theme} language={language} />
       </div>
 
       <div
-        className="absolute inset-y-5 right-5 z-10 flex w-40 flex-col gap-2 border-l border-[var(--line)] pl-3"
+        className="absolute inset-y-0 right-0 z-10 flex w-40 flex-col border-l border-[var(--line)] bg-[var(--workspace)]"
         aria-label={language === 'zh' ? '模型观察角度' : 'Model camera views'}
       >
-        <p className="mb-1 font-mono text-[10px] tracking-[0.14em] text-[var(--soft-text)]">
+        <p className="flex h-10 shrink-0 items-center border-b border-[var(--line)] px-3 font-mono text-[10px] tracking-[0.14em] text-[var(--soft-text)]">
           {language === 'zh' ? '固定视角' : 'Camera Views'}
         </p>
         {views.map((item) => (
@@ -495,14 +495,14 @@ function ModelPreview({
             key={item.id}
             onClick={() => setView(item.id)}
             aria-label={language === 'zh' ? `切换到${item.name || '无名'}` : `Switch to ${item.name || 'Unnamed'}`}
-            className={`group relative h-32 overflow-hidden rounded-lg border text-left transition-colors ${view === item.id ? 'border-[var(--signal)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)] hover:bg-[var(--raised)]'}`}
+            className={`group relative min-h-0 flex-1 overflow-hidden border-b border-[var(--line)] text-left transition-colors ${view === item.id ? 'bg-[var(--signal-soft)] shadow-[inset_3px_0_0_var(--signal)]' : 'bg-[var(--panel)] hover:bg-[var(--raised)]'}`}
           >
             <ViewThumbnail
               view={item.id}
               active={view === item.id}
               theme={theme}
             />
-            <span className="absolute top-2 right-2 rounded bg-[var(--raised)] px-1.5 py-0.5 font-mono text-[8px] text-[var(--soft-text)]">
+            <span className="absolute top-2 right-2 bg-[var(--raised)] px-1.5 py-0.5 font-mono text-[8px] text-[var(--soft-text)]">
               {language === 'zh' ? '完整模型' : 'Full Model'}
             </span>
             <span className="absolute inset-x-2 bottom-2 flex items-end justify-between">
@@ -522,7 +522,7 @@ function ModelPreview({
             </span>
           </button>
         ))}
-        <div className="mt-auto border-t border-[var(--line)] pt-3 text-[10px] leading-5 text-[var(--soft-text)]">
+        <div className="shrink-0 px-3 py-2 text-[10px] leading-5 text-[var(--soft-text)]">
           <p>{language === 'zh' ? '拖动旋转' : 'Drag to orbit'}</p>
           <p>{language === 'zh' ? '滚轮缩放' : 'Scroll to zoom'}</p>
         </div>
@@ -533,7 +533,7 @@ function ModelPreview({
         <p>{language === 'zh' ? '格式 / Rhino 3DM' : 'Format / Rhino 3DM'}</p>
         <p>{language === 'zh' ? '来源 / McNeel' : 'Source / McNeel'}</p>
       </div>
-      <div className="pointer-events-none absolute right-52 bottom-6 z-10 text-right font-mono text-[10px] leading-5 text-[var(--soft-text)]">
+      <div className="pointer-events-none absolute right-44 bottom-6 z-10 text-right font-mono text-[10px] leading-5 text-[var(--soft-text)]">
         <p>{language === 'zh' ? '官方示例 / 本地' : 'Official Sample / Local'}</p>
         <p
           className={
@@ -671,7 +671,7 @@ function RhinoModelCanvas({
       const verticalFov = THREE.MathUtils.degToRad(camera.fov);
       fittedDistance =
         (maxDimension / (2 * Math.tan(verticalFov / 2))) *
-        (interactive ? 1.28 : 1.44);
+        (interactive ? 1.12 : 1.35);
       camera.position.copy(
         cameraDirections[cameraView]
           .clone()
@@ -804,7 +804,7 @@ function ExcavatorFallback({
     >
       <svg
         viewBox="0 0 320 160"
-        className={compact ? 'h-[70%] w-[88%]' : 'h-[48%] w-[68%]'}
+        className={compact ? 'h-[90%] w-[96%]' : 'h-[72%] w-[88%]'}
         fill="none"
         stroke="currentColor"
         strokeWidth={compact ? 2.2 : 1.25}
@@ -853,7 +853,7 @@ function ViewThumbnail({
 }) {
   return (
     <div
-      className="camera-model pointer-events-none absolute inset-x-0 top-0 h-24 overflow-hidden"
+      className="camera-model pointer-events-none absolute inset-0 overflow-hidden"
       data-model-framing="fit-all"
       aria-hidden="true"
     >
@@ -975,7 +975,7 @@ function SpatialCommandPanel({
 
   return (
     <aside
-      className="flex min-h-[700px] min-w-0 flex-col overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)] shadow-[var(--shadow)]"
+      className="flex min-h-[700px] min-w-0 flex-col overflow-hidden border-b border-[var(--line)] bg-[var(--panel)] xl:border-r xl:border-b-0"
       aria-label={language === 'zh' ? '空间指令界面' : 'Spatial command panel'}
     >
       <div className="flex h-12 items-center justify-between border-b border-[var(--line)] px-4">
@@ -1157,7 +1157,7 @@ function ChatSidebar({
 
   return (
     <aside
-      className="flex min-h-[700px] min-w-0 flex-col overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)] shadow-[var(--shadow)]"
+      className="flex min-h-[700px] min-w-0 flex-col overflow-hidden bg-[var(--panel)]"
       aria-label={language === 'zh' ? '智能对话侧栏' : 'AI chat sidebar'}
     >
       <div className="flex h-12 items-center border-b border-[var(--line)] px-4">
