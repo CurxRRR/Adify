@@ -256,6 +256,12 @@ export default function Home() {
     }
   };
 
+  const targetNames =
+    selected
+      .map((id) => apps.find((app) => app.id === id)?.name)
+      .filter(Boolean)
+      .join('、') || '尚未选择';
+
   return (
     <main
       className={`theme-${theme} min-h-screen bg-[var(--app-bg)] p-3 text-[var(--text)] transition-colors duration-300`}
@@ -311,7 +317,7 @@ export default function Home() {
         </div>
       </header>
 
-      <div className="mt-3 grid min-h-[calc(100vh-5.75rem)] grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="mt-3 grid min-h-[calc(100vh-5.75rem)] grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_300px_320px]">
         <section className="min-w-0 overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--workspace)] shadow-[var(--shadow)]">
           <ModelPreview
             taskStatus={taskStatus}
@@ -325,20 +331,21 @@ export default function Home() {
         </section>
 
         <SpatialCommandPanel
+          setPrompt={setPrompt}
+          safeMode={safeMode}
+        />
+
+        <ChatSidebar
           prompt={prompt}
           setPrompt={setPrompt}
           running={running}
           submit={submit}
-          targets={
-            selected
-              .map((id) => apps.find((app) => app.id === id)?.name)
-              .filter(Boolean)
-              .join('、') || '尚未选择'
-          }
+          targets={targetNames}
           selectedCount={selected.length}
           safeMode={safeMode}
           jobId={jobId}
           latestLog={logs.at(-1)?.text || '等待空间指令'}
+          taskStatus={taskStatus}
         />
       </div>
     </main>
@@ -853,27 +860,13 @@ function StatusLights({ status }: { status: TaskStatus }) {
 }
 
 type SpatialCommandPanelProps = {
-  prompt: string;
   setPrompt: (value: string | ((current: string) => string)) => void;
-  running: boolean;
-  submit: () => void;
-  targets: string;
-  selectedCount: number;
   safeMode: boolean;
-  jobId: string;
-  latestLog: string;
 };
 
 function SpatialCommandPanel({
-  prompt,
   setPrompt,
-  running,
-  submit,
-  targets,
-  selectedCount,
   safeMode,
-  jobId,
-  latestLog,
 }: SpatialCommandPanelProps) {
   const [parameters, setParameters] = useState({
     boom: '12',
@@ -1050,25 +1043,94 @@ function SpatialCommandPanel({
         </TabsContent>
       </Tabs>
 
-      <div className="border-t border-[var(--line)]">
+    </aside>
+  );
+}
+
+type ChatSidebarProps = {
+  prompt: string;
+  setPrompt: (value: string) => void;
+  running: boolean;
+  submit: () => void;
+  targets: string;
+  selectedCount: number;
+  safeMode: boolean;
+  jobId: string;
+  latestLog: string;
+  taskStatus: TaskStatus;
+};
+
+function ChatSidebar({
+  prompt,
+  setPrompt,
+  running,
+  submit,
+  targets,
+  selectedCount,
+  safeMode,
+  jobId,
+  latestLog,
+  taskStatus,
+}: ChatSidebarProps) {
+  const statusLabel =
+    taskStatus === 'running'
+      ? '正在处理模型指令'
+      : taskStatus === 'success'
+        ? '任务已进入安全队列'
+        : taskStatus === 'error'
+          ? '任务需要检查'
+          : '等待你的指令';
+
+  return (
+    <aside
+      className="flex min-h-[700px] min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--panel)] shadow-[var(--shadow)]"
+      aria-label="AI 对话侧栏"
+    >
+      <div className="border-b border-[var(--line)] px-5 py-5">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="font-mono text-xs tracking-[0.16em] text-[var(--signal)]">AI DIALOGUE</p>
+            <p className="mt-1.5 text-xs text-[var(--muted-text)]">独立模型对话</p>
+          </div>
+          <span className={`size-2 rounded-full ${running ? 'animate-pulse bg-[var(--signal)]' : 'bg-[var(--soft-text)]'}`} />
+        </div>
+      </div>
+
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-5" aria-live="polite">
+        <div className="max-w-[92%] rounded-xl rounded-tl-sm border border-[var(--line)] bg-[var(--raised)] px-3.5 py-3 text-sm leading-6 text-[var(--text)]">
+          <p>工业挖掘机模型已载入。你可以直接描述要旋转、约束或调整的部件。</p>
+          <p className="mt-2 font-mono text-[10px] text-[var(--soft-text)]">EXCAVATOR.3DM / 48 OBJECTS</p>
+        </div>
+
+        <div className="ml-auto max-w-[92%] rounded-xl rounded-tr-sm bg-[var(--signal-soft)] px-3.5 py-3 text-sm leading-6 text-[var(--text)]">
+          当前目标：{targets}
+        </div>
+
+        <div className="mt-auto rounded-xl border border-[var(--line)] bg-[var(--workspace)] p-3">
+          <div className="flex items-center justify-between gap-3 font-mono text-[10px] text-[var(--soft-text)]">
+            <span>{statusLabel}</span>
+            <span>{safeMode ? 'SAFE / ON' : 'SAFE / OFF'}</span>
+          </div>
+          <p className={`mt-2 text-xs leading-5 ${taskStatus === 'error' ? 'text-[var(--danger)]' : 'text-[var(--muted-text)]'}`}>{latestLog}</p>
+          <p className="mt-2 truncate font-mono text-[9px] text-[var(--soft-text)]">JOB / {jobId}</p>
+        </div>
+      </div>
+
+      <div className="border-t border-[var(--line)] bg-[var(--chrome)]">
         <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] px-4 py-2 font-mono text-[10px] text-[var(--soft-text)]">
           <span className="flex min-w-0 items-center gap-2">
             <Command className="size-3.5 shrink-0 text-[var(--signal)]" />
-            <span className="truncate">目标 / {targets}</span>
+            <span className="truncate">发送到 / {targets}</span>
           </span>
           <span>UTF-8</span>
         </div>
         <Textarea
           value={prompt}
           onChange={(event) => setPrompt(event.target.value)}
-          className="min-h-40 resize-none rounded-none border-0 bg-[var(--workspace)] px-4 py-3 text-sm leading-6 text-[var(--text)] shadow-none focus-visible:ring-0"
+          className="min-h-32 resize-none rounded-none border-0 bg-[var(--workspace)] px-4 py-3 text-sm leading-6 text-[var(--text)] shadow-none focus-visible:ring-0"
           placeholder="描述你希望创建或修改的模型……"
         />
         <div className="border-t border-[var(--line)] p-3">
-          <div className="mb-3 flex items-center justify-between gap-3 font-mono text-[10px] text-[var(--soft-text)]">
-            <span className="truncate">{latestLog}</span>
-            <span className="shrink-0">{jobId}</span>
-          </div>
           <Button
             onClick={submit}
             disabled={running || !prompt.trim() || selectedCount === 0}
