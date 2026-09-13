@@ -1,0 +1,13 @@
+/* oxlint-disable typescript/no-require-imports */
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('modelingDesktop', Object.freeze({
+  platform: process.platform,
+  smokeTest: process.env.ELECTRON_SMOKE_TEST === '1',
+  getStatus: () => ipcRenderer.invoke('modeling:get-status'),
+  createJob: (input) => ipcRenderer.invoke('modeling:create-job', input),
+  getJobs: () => ipcRenderer.invoke('modeling:get-jobs'),
+  minimizeWindow: () => ipcRenderer.send('window:minimize'),
+  toggleMaximizeWindow: () => ipcRenderer.send('window:toggle-maximize'),
+  closeWindow: () => ipcRenderer.send('window:close'),
+}));

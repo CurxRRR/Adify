@@ -1,0 +1,123 @@
+import { app, BrowserWindow, ipcMain } from 'electron';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createJob, getJobs, getStatuses } from '../bridge/server.mjs';
+
+const currentDir = path.dirname(fileURLToPath(import.meta.url));
+const projectRoot = path.resolve(currentDir, '..');
+const developmentUrl = process.env.ELECTRON_RENDERER_URL;
+const smokeTest = process.env.ELECTRON_SMOKE_TEST === '1';
+
+if (smokeTest) {
+  app.setPath('userData', path.join(os.tmpdir(), `modeling-console-smoke-${process.pid}`));
+  app.commandLine.appendSwitch('disable-gpu');
+  app.commandLine.appendSwitch('disable-software-rasterizer');
+  app.commandLine.appendSwitch('in-process-gpu');
+  app.commandLine.appendSwitch('use-gl', 'disabled');
+}
+
+ipcMain.handle('modeling:get-status', async () => ({
+  bridge: 'electron',
+  mode: 'staging-only',
+  apps: await getStatuses(),
+}));
+ipcMain.handle('modeling:create-job', (_event, input) => createJob(input));
+ipcMain.handle('modeling:get-jobs', () => ({ jobs: getJobs() }));
+
+function senderWindow(event) {
+  return BrowserWindow.fromWebContents(event.sender);
+}
+
+ipcMain.on('window:minimize', (event) => senderWindow(event)?.minimize());
+ipcMain.on('window:toggle-maximize', (event) => {
+  const window = senderWindow(event);
+  if (!window) return;
+  if (window.isMaximized()) window.unmaximize();
+  else window.maximize();
+});
+ipcMain.on('window:close', (event) => senderWindow(event)?.close());
+
+function createWindow() {
+  const window = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 960,
+    minHeight: 680,
+    backgroundColor: '#070a0d',
+    title: '建模控制台',
+    frame: true,
+    autoHideMenuBar: true,
+    show: false,
+    webPreferences: {
+      preload: path.join(currentDir, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      devTools: Boolean(developmentUrl),
+    },
+  });
+
+  window.once('ready-to-show', () => {
+    if (!smokeTest) window.show();
+  });
+  window.webContents.once('did-fail-load', (_event, code, description) => {
+    console.error(`Electron renderer failed: ${code} ${description}`);
+    if (smokeTest) app.exit(1);
+  });
+  window.webContents.once('did-finish-load', async () => {
+    if (!smokeTest) return;
+    try {
+      const result = await window.webContents.executeJavaScript(`(async () => {
+        const findButton = (label) => [...document.querySelectorAll('button')].find((button) => button.textContent?.trim() === label);
+        const wait = (duration) => new Promise((resolve) => setTimeout(resolve, duration));
+        const targetsReady = ['选择 Rhino', '选择 Blender', '选择 AutoCAD', '选择 SolidWorks'].every((label) => document.querySelector('[aria-label="' + label + '"]'));
+        const promptReady = Boolean(document.querySelector('textarea')) && document.body.textContent.includes('告诉软件要建什么');
+        const submit = findButton('提交安全队列');
+        submit?.click();
+        await wait(80);
+        const taskQueued = document.body.textContent.includes('已进入安全队列') || document.body.textContent.includes('正在验证建模指令');
+        return {
+          title: document.title,
+          desktopApi: typeof window.modelingDesktop?.getStatus === 'function',
+          windowControls: typeof window.modelingDesktop?.minimizeWindow === 'function',
+          rootReady: Boolean(document.querySelector('#root > *')),
+          targetsReady,
+          promptReady,
+          taskQueued,
+        };
+      })()`);
+      console.log(`ELECTRON_SMOKE_RESULT=${JSON.stringify(result)}`);
+      app.exit(Object.values(result).every(Boolean) ? 0 : 1);
+    } catch (error) {
+      console.error(error);
+      app.exit(1);
+    }
+  });
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('will-navigate', (event, url) => {
+    if (developmentUrl) {
+      if (!url.startsWith(developmentUrl)) event.preventDefault();
+      return;
+    }
+    if (!url.startsWith('file:')) event.preventDefault();
+  });
+
+  if (developmentUrl) {
+    void window.loadURL(developmentUrl);
+  } else {
+    void window.loadFile(path.join(projectRoot, 'dist-electron', 'renderer', 'index.html'));
+  }
+}
+
+void app.whenReady().then(() => {
+  createWindow();
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
