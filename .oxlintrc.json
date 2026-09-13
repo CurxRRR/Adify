@@ -29,6 +29,7 @@
     "build/**",
     "dist/**",
     "coverage/**",
+    "public/rhino3dm/**",
     "next-env.d.ts"
   ],
   "rules": {

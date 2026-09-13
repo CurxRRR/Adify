@@ -5,6 +5,7 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   root: 'electron-renderer',
+  publicDir: '../public',
   base: './',
   resolve: {
     alias: { '@': path.resolve(process.cwd()) },
