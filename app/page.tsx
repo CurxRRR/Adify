@@ -378,7 +378,14 @@ export default function Home() {
   );
 }
 
-type CameraView = 'perspective' | 'top' | 'right';
+type CameraView = 'perspective' | 'top' | 'right' | 'left' | 'bottom';
+type FixedCameraView = Exclude<CameraView, 'perspective'>;
+type CameraPreset = {
+  id: string;
+  direction: CameraView;
+  name?: string;
+  useDirectionName?: boolean;
+};
 
 type ModelPreviewProps = {
   taskStatus: TaskStatus;
@@ -401,28 +408,34 @@ function ModelPreview({
   theme,
   language,
 }: ModelPreviewProps) {
-  const [view, setView] = useState<CameraView>('perspective');
-  const views: {
-    id: CameraView;
-    number: string;
-    name?: string;
-    detail: string;
-  }[] = language === 'zh'
-    ? [
-        { id: 'perspective', number: '视角01', name: '透视', detail: '自由旋转' },
-        { id: 'top', number: '视角02', name: '顶视', detail: '俯视' },
-        { id: 'right', number: '视角03', name: '右视', detail: '侧视' },
-      ]
-    : [
-        { id: 'perspective', number: 'View 01', name: 'Perspective', detail: 'Orbit' },
-        { id: 'top', number: 'View 02', name: 'Top', detail: 'Overhead' },
-        { id: 'right', number: 'View 03', name: 'Right', detail: 'Side' },
-      ];
+  const [views, setViews] = useState<CameraPreset[]>([
+    { id: 'view-01', direction: 'perspective', useDirectionName: true },
+    { id: 'view-02', direction: 'top', useDirectionName: true },
+    { id: 'view-03', direction: 'right', useDirectionName: true },
+  ]);
+  const [activeViewId, setActiveViewId] = useState('view-01');
+  const [creatingView, setCreatingView] = useState(false);
+  const [newViewName, setNewViewName] = useState('');
+  const [newViewDirection, setNewViewDirection] = useState<FixedCameraView>('right');
+  const activeView = views.find((item) => item.id === activeViewId) ?? views[0]!;
+  const directionNames: Record<CameraView, string> = language === 'zh'
+    ? { perspective: '透视', top: '顶视', right: '右视', left: '左视', bottom: '底视' }
+    : { perspective: 'Perspective', top: 'Top', right: 'Right', left: 'Left', bottom: 'Bottom' };
+  const unnamed = language === 'zh' ? '暂无名' : 'Untitled';
+  const displayViewName = (item: CameraPreset) =>
+    item.useDirectionName ? directionNames[item.direction] : item.name?.trim() || unnamed;
+  const addView = () => {
+    const id = `view-${Date.now()}`;
+    setViews((current) => [...current, { id, direction: newViewDirection, name: newViewName.trim() }]);
+    setActiveViewId(id);
+    setNewViewName('');
+    setCreatingView(false);
+  };
 
   return (
     <div
       className="relative min-h-[700px] size-full overflow-hidden bg-[var(--workspace)]"
-      data-camera-view={view}
+      data-camera-view={activeView.direction}
     >
       <div className="pointer-events-none absolute top-6 left-7 z-10">
         <p className="font-mono text-xs tracking-[0.18em] text-[var(--signal)]">
@@ -480,53 +493,81 @@ function ModelPreview({
       </div>
 
       <div className="absolute inset-0 right-40">
-        <InteractiveModel cameraView={view} theme={theme} language={language} />
+        <InteractiveModel cameraView={activeView.direction} theme={theme} language={language} />
       </div>
 
       <div
         className="absolute inset-y-0 right-0 z-10 flex w-40 flex-col border-l border-[var(--line)] bg-[var(--workspace)]"
         aria-label={language === 'zh' ? '模型观察角度' : 'Model camera views'}
       >
-        <p className="flex h-10 shrink-0 items-center border-b border-[var(--line)] px-3 font-mono text-[10px] tracking-[0.14em] text-[var(--soft-text)]">
-          {language === 'zh' ? '固定视角' : 'Camera Views'}
-        </p>
-        {views.map((item) => (
-          <button
-            key={item.id}
-            onClick={() => setView(item.id)}
-            aria-label={language === 'zh' ? `切换到${item.name || '无名'}` : `Switch to ${item.name || 'Unnamed'}`}
-            className={`group relative min-h-0 flex-1 overflow-hidden border-b border-[var(--line)] text-left transition-colors ${view === item.id ? 'bg-[var(--signal-soft)] shadow-[inset_3px_0_0_var(--signal)]' : 'bg-[var(--panel)] hover:bg-[var(--raised)]'}`}
-          >
-            <ViewThumbnail
-              view={item.id}
-              active={view === item.id}
-              theme={theme}
-            />
-            <span className="absolute top-2 right-2 bg-[var(--raised)] px-1.5 py-0.5 font-mono text-[8px] text-[var(--soft-text)]">
-              {language === 'zh' ? '完整模型' : 'Full Model'}
-            </span>
-            <span className="absolute inset-x-2 bottom-2 flex items-end justify-between">
-              <span className="min-w-0">
-                <span className="block font-mono text-[8px] tracking-wider text-[var(--soft-text)]">
-                  {item.number}
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          {views.map((item, index) => {
+            const name = displayViewName(item);
+            const active = activeViewId === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setActiveViewId(item.id)}
+                aria-label={language === 'zh' ? `切换到${name}` : `Switch to ${name}`}
+                className={`group relative min-h-32 flex-1 overflow-hidden border-b border-[var(--line)] text-left transition-colors ${active ? 'bg-[var(--signal-soft)] shadow-[inset_3px_0_0_var(--signal)]' : 'bg-[var(--panel)] hover:bg-[var(--raised)]'}`}
+              >
+                <ViewThumbnail view={item.direction} active={active} theme={theme} />
+                <span className="absolute top-2 right-2 bg-[var(--raised)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--soft-text)]">
+                  {String(index + 1).padStart(2, '0')}
                 </span>
-                <span
-                  className={`block truncate text-xs ${view === item.id ? 'text-[var(--text)]' : 'text-[var(--muted-text)]'}`}
-                >
-                    {item.name || (language === 'zh' ? '无名' : 'Unnamed')}
+                <span className="absolute inset-x-2 bottom-2 flex items-end justify-between gap-2">
+                  <span className={`min-w-0 truncate text-xs ${active ? 'text-[var(--text)]' : 'text-[var(--muted-text)]'}`}>{name}</span>
+                  {!item.useDirectionName ? (
+                    <span className="shrink-0 font-mono text-[8px] text-[var(--soft-text)]">{directionNames[item.direction]}</span>
+                  ) : null}
                 </span>
-              </span>
-              <span className="pb-0.5 font-mono text-[8px] text-[var(--soft-text)]">
-                {item.detail}
-              </span>
-            </span>
-          </button>
-        ))}
-        <div className="shrink-0 px-3 py-2 text-[10px] leading-5 text-[var(--soft-text)]">
-          <p>{language === 'zh' ? '拖动旋转' : 'Drag to orbit'}</p>
-          <p>{language === 'zh' ? '滚轮缩放' : 'Scroll to zoom'}</p>
+              </button>
+            );
+          })}
         </div>
+        <button
+          type="button"
+          onClick={() => setCreatingView(true)}
+          className="h-10 shrink-0 border-t border-[var(--line)] text-xs text-[var(--muted-text)] transition-colors hover:bg-[var(--raised)] hover:text-[var(--text)]"
+        >
+          {language === 'zh' ? '＋ 新建视角' : '+ New View'}
+        </button>
       </div>
+
+      {creatingView ? (
+        <div className="absolute right-40 bottom-0 z-30 w-64 border-t border-l border-[var(--line)] bg-[var(--panel)] p-3">
+          <label className="block text-xs text-[var(--muted-text)]">
+            <span>{language === 'zh' ? '视角名称' : 'View name'}</span>
+            <Input
+              value={newViewName}
+              onChange={(event) => setNewViewName(event.target.value)}
+              placeholder={language === 'zh' ? '可留空' : 'Optional'}
+              className="mt-2 h-9 rounded-none border-[var(--line)] bg-[var(--workspace)] text-[var(--text)] focus-visible:ring-0"
+            />
+          </label>
+          <p className="mt-3 text-xs text-[var(--muted-text)]">{language === 'zh' ? '选择方向' : 'Choose direction'}</p>
+          <div className="mt-2 grid grid-cols-2 gap-px overflow-hidden border border-[var(--line)] bg-[var(--line)]">
+            {(['left', 'right', 'top', 'bottom'] as FixedCameraView[]).map((direction) => (
+              <button
+                key={direction}
+                type="button"
+                onClick={() => setNewViewDirection(direction)}
+                className={`h-9 text-xs ${newViewDirection === direction ? 'bg-[var(--signal-soft)] text-[var(--text)]' : 'bg-[var(--panel)] text-[var(--muted-text)]'}`}
+              >
+                {directionNames[direction]}
+              </button>
+            ))}
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-1.5">
+            <Button variant="outline" onClick={() => setCreatingView(false)} className="h-9 rounded-none border-[var(--line)] bg-[var(--panel)] text-xs">
+              {language === 'zh' ? '取消' : 'Cancel'}
+            </Button>
+            <Button onClick={addView} className="h-9 rounded-none bg-[var(--signal)] text-xs text-[var(--primary-foreground)]">
+              {language === 'zh' ? '创建' : 'Create'}
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       <div className="pointer-events-none absolute top-24 left-7 z-10 font-mono text-[10px] leading-5 text-[var(--soft-text)]">
         <p>{language === 'zh' ? '对象 / 工业挖掘机' : 'Object / Excavator'}</p>
@@ -654,6 +695,8 @@ function RhinoModelCanvas({
       perspective: new THREE.Vector3(1.25, 0.8, 1.4),
       top: new THREE.Vector3(0.001, 1, 0.001),
       right: new THREE.Vector3(1, 0.16, 0.001),
+      left: new THREE.Vector3(-1, 0.16, 0.001),
+      bottom: new THREE.Vector3(0.001, -1, 0.001),
     };
 
     const render = () => renderer.render(scene, camera);
@@ -680,6 +723,10 @@ function RhinoModelCanvas({
       );
       camera.near = Math.max(fittedDistance / 1000, 0.01);
       camera.far = fittedDistance * 20;
+      camera.up.set(0, 1, 0);
+      if (cameraView === 'top' || cameraView === 'bottom') {
+        camera.up.set(0, 0, cameraView === 'top' ? -1 : 1);
+      }
       camera.updateProjectionMatrix();
       camera.lookAt(0, 0, 0);
 
