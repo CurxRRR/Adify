@@ -9,8 +9,10 @@ import {
   Command,
   Cuboid,
   Layers3,
+  Moon,
   Play,
   ShieldCheck,
+  Sun,
   Triangle,
   type LucideIcon,
 } from 'lucide-react';
@@ -41,6 +43,7 @@ type ModelContext = {
 const BRIDGE_URL = 'http://127.0.0.1:8765';
 
 export default function Home() {
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [selected, setSelected] = useState<string[]>(['rhino', 'blender']);
   const [safeMode, setSafeMode] = useState(true);
   const [prompt, setPrompt] = useState('创建一个 100 × 60 × 20 mm 的盒体，四角开直径 8 mm 的通孔，外边倒圆 3 mm。');
@@ -168,32 +171,41 @@ export default function Home() {
   };
 
   return (
-    <main className="min-h-screen bg-[#edf3f2] text-[#26373b]">
-      <header className="flex h-14 items-center justify-between border-b border-[#c9d8d6] bg-[#f7faf9]/95 px-5 lg:px-7">
+    <main className={`theme-${theme} min-h-screen bg-[var(--app-bg)] p-3 text-[var(--text)] transition-colors duration-300`}>
+      <header className="flex h-14 items-center justify-between rounded-xl border border-[var(--line)] bg-[var(--chrome)] px-5 shadow-[var(--shadow)] lg:px-6">
         <div className="flex items-center gap-3">
-          <div className="grid size-8 place-items-center bg-[#2f7f7c] text-white"><Box className="size-4" /></div>
+          <div className="grid size-8 place-items-center rounded-lg bg-[var(--signal)] text-[var(--primary-foreground)]"><Box className="size-4" /></div>
           <div>
             <h1 className="text-sm font-semibold tracking-wide">建模控制台</h1>
-            <p className="font-mono text-[10px] text-[#829795]">RESEARCH MODELING WORKSTATION</p>
+            <p className="font-mono text-[10px] text-[var(--soft-text)]">RESEARCH MODELING WORKSTATION</p>
           </div>
         </div>
-        <div className="mx-8 hidden max-w-xl flex-1 items-center gap-6 font-mono text-[10px] tracking-wider text-[#839694] lg:flex">
-          <span><span className="mr-2 text-[#2f7f7c]">STATUS</span>参数解析器待命</span>
+        <div className="mx-8 hidden max-w-xl flex-1 items-center gap-6 font-mono text-[10px] tracking-wider text-[var(--soft-text)] lg:flex">
+          <span><span className="mr-2 text-[var(--signal)]">STATUS</span>参数解析器待命</span>
           <span>UNIT / MM</span>
           <span>SAFE / {safeMode ? 'ON' : 'OFF'}</span>
         </div>
         <div className="flex items-center gap-3">
-          <span className="hidden items-center gap-2 text-xs text-[#5d7472] sm:flex">
-            <span className={`size-1.5 rounded-full ${bridgeOnline ? 'bg-[#2f8f83]' : 'bg-[#b65d47]'}`} />
+          <span className="hidden items-center gap-2 text-xs text-[var(--muted-text)] sm:flex">
+            <span className={`size-1.5 rounded-full ${bridgeOnline ? 'bg-[var(--signal)]' : 'bg-[var(--danger)]'}`} />
             {bridgeOnline ? '本机桥接在线' : '本机桥接未启动'}
           </span>
-          <Badge variant="outline" className="rounded-none border-[#bfd0ce] bg-transparent font-mono text-[10px] text-[#607573]">DESKTOP / v0.2</Badge>
+          <Badge variant="outline" className="rounded-lg border-[var(--line)] bg-[var(--raised)] font-mono text-[10px] text-[var(--muted-text)]">DESKTOP / v0.2</Badge>
+          <button
+            type="button"
+            onClick={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')}
+            aria-label={theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'}
+            title={theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'}
+            className="grid size-8 place-items-center rounded-lg border border-[var(--line)] bg-[var(--raised)] text-[var(--muted-text)] transition-colors hover:text-[var(--text)]"
+          >
+            {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+          </button>
         </div>
       </header>
 
-      <div className="grid min-h-[calc(100vh-3.5rem)] grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <section className="min-w-0">
-          <ModelPreview taskStatus={taskStatus} apps={apps} selected={selected} toggleApp={toggleApp} safeMode={safeMode} setSafeMode={setSafeMode} />
+      <div className="mt-3 grid min-h-[calc(100vh-5.75rem)] grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <section className="min-w-0 overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--workspace)] shadow-[var(--shadow)]">
+          <ModelPreview taskStatus={taskStatus} apps={apps} selected={selected} toggleApp={toggleApp} safeMode={safeMode} setSafeMode={setSafeMode} theme={theme} />
         </section>
 
         <SpatialCommandPanel
@@ -221,9 +233,10 @@ type ModelPreviewProps = {
   toggleApp: (id: string) => void;
   safeMode: boolean;
   setSafeMode: (value: boolean) => void;
+  theme: 'dark' | 'light';
 };
 
-function ModelPreview({ taskStatus, apps, selected, toggleApp, safeMode, setSafeMode }: ModelPreviewProps) {
+function ModelPreview({ taskStatus, apps, selected, toggleApp, safeMode, setSafeMode, theme }: ModelPreviewProps) {
   const [view, setView] = useState<CameraView>('perspective');
   const views: { id: CameraView; label: string; detail: string }[] = [
     { id: 'perspective', label: '透视', detail: '自由旋转' },
@@ -232,10 +245,10 @@ function ModelPreview({ taskStatus, apps, selected, toggleApp, safeMode, setSafe
   ];
 
   return (
-    <div className="relative min-h-[700px] size-full overflow-hidden bg-[#f2f6f5]" data-camera-view={view}>
-      <div className="pointer-events-none absolute top-5 left-6 z-10">
-        <p className="font-mono text-xs tracking-[0.18em] text-[#2f7f7c]">MODEL PREVIEW</p>
-        <p className="mt-1 text-xs text-[#718684]">安装盒体 / 参数预览</p>
+    <div className="relative min-h-[700px] size-full overflow-hidden bg-[var(--workspace)]" data-camera-view={view}>
+      <div className="pointer-events-none absolute top-6 left-7 z-10">
+        <p className="font-mono text-xs tracking-[0.18em] text-[var(--signal)]">MODEL PREVIEW</p>
+        <p className="mt-1 text-xs text-[var(--muted-text)]">安装盒体 / 参数预览</p>
       </div>
 
       <div className="absolute top-4 left-52 z-20 flex items-center gap-1.5" aria-label="视窗软件连接角标">
@@ -250,64 +263,64 @@ function ModelPreview({ taskStatus, apps, selected, toggleApp, safeMode, setSafe
               aria-label={`选择 ${app.name}`}
               aria-pressed={active}
               title={app.detail}
-              className={`relative flex h-7 items-center gap-1.5 border px-2 text-[11px] transition-colors ${active ? 'border-[#2f7f7c] bg-[#e1efed] text-[#205f5d]' : 'border-[#cbd7d5] bg-[#f8faf9]/90 text-[#80908f] hover:border-[#91aaa7]'}`}
+              className={`relative flex h-7 items-center gap-1.5 rounded-md border px-2 text-[11px] transition-colors ${active ? 'border-[var(--signal)] bg-[var(--signal-soft)] text-[var(--text)]' : 'border-[var(--line)] bg-[var(--panel)] text-[var(--muted-text)] hover:text-[var(--text)]'}`}
             >
               <Icon className="size-3.5" />
               <span>{app.name}</span>
-              <span className={`size-1 rounded-full ${app.state === 'connected' ? 'bg-[#2f8f83]' : app.state === 'offline' ? 'bg-[#b65d47]' : 'bg-[#c68a45]'}`} />
+              <span className={`size-1 rounded-full ${app.state === 'connected' ? 'bg-[var(--signal)]' : app.state === 'offline' ? 'bg-[var(--danger)]' : 'bg-[#c68a45]'}`} />
             </button>
           );
         })}
-        <div className="ml-1 flex h-7 items-center gap-2 border border-[#cbd7d5] bg-[#f8faf9]/90 px-2 text-[10px] text-[#647977]">
-          <ShieldCheck className="size-3.5 text-[#2f7f7c]" />SAFE
+        <div className="ml-1 flex h-7 items-center gap-2 rounded-md border border-[var(--line)] bg-[var(--panel)] px-2 text-[10px] text-[var(--muted-text)]">
+          <ShieldCheck className="size-3.5 text-[var(--signal)]" />SAFE
           <Switch checked={safeMode} onCheckedChange={setSafeMode} aria-label="切换安全模式" className="scale-75" />
         </div>
       </div>
 
       <div className="absolute inset-0 right-40">
-        <InteractiveModel cameraView={view} />
+        <InteractiveModel cameraView={view} theme={theme} />
       </div>
 
-      <div className="absolute inset-y-5 right-5 z-10 flex w-28 flex-col gap-2 border-l border-[#cbd8d6] pl-3" aria-label="模型观察角度">
-        <p className="mb-1 font-mono text-[10px] tracking-[0.14em] text-[#829593]">CAMERA VIEWS</p>
+      <div className="absolute inset-y-5 right-5 z-10 flex w-28 flex-col gap-2 border-l border-[var(--line)] pl-3" aria-label="模型观察角度">
+        <p className="mb-1 font-mono text-[10px] tracking-[0.14em] text-[var(--soft-text)]">CAMERA VIEWS</p>
         {views.map((item) => (
           <button
             key={item.id}
             onClick={() => setView(item.id)}
             aria-label={`切换到${item.label}`}
-            className={`group relative h-24 overflow-hidden border text-left transition-colors ${view === item.id ? 'border-[#b65d47] bg-[#f5e9e5]' : 'border-[#cbd8d6] bg-[#f8faf9]/80 hover:border-[#8ba5a2]'}`}
+            className={`group relative h-24 overflow-hidden rounded-lg border text-left transition-colors ${view === item.id ? 'border-[var(--signal)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)] hover:bg-[var(--raised)]'}`}
           >
             <ViewThumbnail view={item.id} active={view === item.id} />
             <span className="absolute inset-x-2 bottom-2 flex items-end justify-between">
-              <span className={view === item.id ? 'text-[#9d4936]' : 'text-[#465d5b]'}>{item.label}</span>
-              <span className="font-mono text-[8px] text-[#92a3a1]">{item.detail}</span>
+              <span className={view === item.id ? 'text-[var(--text)]' : 'text-[var(--muted-text)]'}>{item.label}</span>
+              <span className="font-mono text-[8px] text-[var(--soft-text)]">{item.detail}</span>
             </span>
           </button>
         ))}
-        <div className="mt-auto border-t border-[#cbd8d6] pt-3 text-[10px] leading-5 text-[#819492]">
+        <div className="mt-auto border-t border-[var(--line)] pt-3 text-[10px] leading-5 text-[var(--soft-text)]">
           <p>拖动 / 旋转</p>
           <p>滚轮 / 缩放</p>
         </div>
       </div>
 
-      <div className="pointer-events-none absolute top-24 left-6 z-10 font-mono text-[10px] leading-5 text-[#7c908e]">
+      <div className="pointer-events-none absolute top-24 left-7 z-10 font-mono text-[10px] leading-5 text-[var(--soft-text)]">
         <p>OBJECT / BOX-01</p>
         <p>FEATURE / HOLE × 4</p>
         <p>FILLET / R3</p>
       </div>
-      <div className="pointer-events-none absolute right-40 bottom-6 z-10 text-right font-mono text-[10px] leading-5 text-[#7c908e]">
+      <div className="pointer-events-none absolute right-40 bottom-6 z-10 text-right font-mono text-[10px] leading-5 text-[var(--soft-text)]">
         <p>100 × 60 × 20 mm</p>
-        <p className={taskStatus === 'error' ? 'text-[#b65d47]' : taskStatus === 'running' ? 'text-[#b65d47]' : 'text-[#2f7f7c]'}>
+        <p className={taskStatus === 'error' ? 'text-[var(--danger)]' : 'text-[var(--signal)]'}>
           {taskStatus === 'error' ? 'CHECK FAILED' : taskStatus === 'running' ? 'ANALYSING' : taskStatus === 'success' ? 'TASK STAGED' : 'GEOMETRY READY'}
         </p>
       </div>
-      {taskStatus === 'running' ? <div className="model-scan pointer-events-none absolute inset-x-0 top-0 h-px bg-[#b65d47]" /> : null}
+      {taskStatus === 'running' ? <div className="model-scan pointer-events-none absolute inset-x-0 top-0 h-px bg-[var(--signal)]" /> : null}
       <StatusLights status={taskStatus} />
     </div>
   );
 }
 
-function InteractiveModel({ cameraView }: { cameraView: CameraView }) {
+function InteractiveModel({ cameraView, theme }: { cameraView: CameraView; theme: 'dark' | 'light' }) {
   const mountRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef({ active: false, x: 0, y: 0 });
   const [rotation, setRotation] = useState({ x: 0, y: 0 });
@@ -325,13 +338,16 @@ function InteractiveModel({ cameraView }: { cameraView: CameraView }) {
     }
 
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setClearColor(0xf2f6f5, 1);
+    const palette = theme === 'dark'
+      ? { background: 0x171a1b, line: 0xc9d0cc, secondary: 0x6f7774, signal: 0xcef20d, grid: 0x303536, gridSoft: 0x242829 }
+      : { background: 0xf0f2ef, line: 0x405452, secondary: 0x718784, signal: 0x769700, grid: 0xaab5b2, gridSoft: 0xdde2df };
+    renderer.setClearColor(palette.background, 1);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.domElement.className = 'absolute inset-0 z-[1]';
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0xf2f6f5, 0.018);
+    scene.fog = new THREE.FogExp2(palette.background, 0.018);
     const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
     const cameraPositions: Record<CameraView, [number, number, number]> = {
       perspective: [11, 8, 13],
@@ -351,22 +367,22 @@ function InteractiveModel({ cameraView }: { cameraView: CameraView }) {
 
     const assembly = new THREE.Group();
     const bodyGeometry = new THREE.BoxGeometry(10, 2.4, 6);
-    assembly.add(new THREE.LineSegments(new THREE.EdgesGeometry(bodyGeometry), new THREE.LineBasicMaterial({ color: 0x344b50 })));
+    assembly.add(new THREE.LineSegments(new THREE.EdgesGeometry(bodyGeometry), new THREE.LineBasicMaterial({ color: palette.line })));
 
     const insetGeometry = new THREE.BoxGeometry(7.8, 1.25, 0.035);
-    const frontEdges = new THREE.LineSegments(new THREE.EdgesGeometry(insetGeometry), new THREE.LineBasicMaterial({ color: 0x718784 }));
+    const frontEdges = new THREE.LineSegments(new THREE.EdgesGeometry(insetGeometry), new THREE.LineBasicMaterial({ color: palette.secondary }));
     frontEdges.position.set(0, -0.05, 3.025);
     assembly.add(frontEdges);
 
     const topGeometry = new THREE.BoxGeometry(9.7, 0.12, 5.7);
-    const topEdges = new THREE.LineSegments(new THREE.EdgesGeometry(topGeometry), new THREE.LineBasicMaterial({ color: 0x526e6c }));
+    const topEdges = new THREE.LineSegments(new THREE.EdgesGeometry(topGeometry), new THREE.LineBasicMaterial({ color: palette.secondary }));
     topEdges.position.y = 1.26;
     assembly.add(topEdges);
 
     const holeGeometry = new THREE.TorusGeometry(0.38, 0.09, 12, 36);
     const boreGeometry = new THREE.CylinderGeometry(0.27, 0.27, 0.15, 28);
-    const featureMaterial = new THREE.LineBasicMaterial({ color: 0xb65d47 });
-    const boreMaterial = new THREE.LineBasicMaterial({ color: 0x5d7472 });
+    const featureMaterial = new THREE.LineBasicMaterial({ color: palette.signal });
+    const boreMaterial = new THREE.LineBasicMaterial({ color: palette.secondary });
     [[-3.75, -1.8], [3.75, -1.8], [-3.75, 1.8], [3.75, 1.8]].forEach(([x, z]) => {
       const ring = new THREE.LineSegments(new THREE.EdgesGeometry(holeGeometry, 24), featureMaterial);
       ring.rotation.x = Math.PI / 2;
@@ -381,7 +397,7 @@ function InteractiveModel({ cameraView }: { cameraView: CameraView }) {
     assembly.rotation.y = -0.12;
     scene.add(assembly);
 
-    const grid = new THREE.GridHelper(28, 28, 0x9fb5b2, 0xd9e4e2);
+    const grid = new THREE.GridHelper(28, 28, palette.grid, palette.gridSoft);
     grid.position.y = -1.25;
     scene.add(grid);
     const axes = new THREE.AxesHelper(2.2);
@@ -421,7 +437,7 @@ function InteractiveModel({ cameraView }: { cameraView: CameraView }) {
       renderer.dispose();
       renderer.domElement.remove();
     };
-  }, [cameraView]);
+  }, [cameraView, theme]);
 
   const baseRotation = cameraView === 'top' ? { x: -88, y: 0 } : cameraView === 'right' ? { x: -4, y: 88 } : { x: -22, y: -32 };
 
@@ -454,7 +470,7 @@ function InteractiveModel({ cameraView }: { cameraView: CameraView }) {
         setZoom((current) => Math.min(1.55, Math.max(0.62, current - event.deltaY * 0.001)));
       }}
     >
-      <div className="absolute inset-0 bg-[linear-gradient(rgba(68,108,106,0.10)_1px,transparent_1px),linear-gradient(90deg,rgba(68,108,106,0.10)_1px,transparent_1px)] bg-[size:32px_32px]">
+      <div className="model-grid absolute inset-0">
         <div
           className="model-css-object absolute top-1/2 left-1/2 h-20 w-[280px]"
           style={{ transform: `translate3d(-50%,-50%,0) rotateX(${baseRotation.x + rotation.x}deg) rotateY(${baseRotation.y + rotation.y}deg) scale(${zoom})` }}
@@ -464,7 +480,7 @@ function InteractiveModel({ cameraView }: { cameraView: CameraView }) {
           <div className="model-css-face model-css-left" />
           <div className="model-css-face model-css-right" />
           <div className="model-css-face model-css-top">
-            {['left-5 top-5', 'right-5 top-5', 'left-5 bottom-5', 'right-5 bottom-5'].map((position) => <span key={position} className={`absolute size-4 rounded-full border-2 border-[#b65d47] bg-[#f2f6f5] ${position}`} />)}
+            {['left-5 top-5', 'right-5 top-5', 'left-5 bottom-5', 'right-5 bottom-5'].map((position) => <span key={position} className={`absolute size-4 rounded-full border-2 border-[var(--signal)] bg-[var(--workspace)] ${position}`} />)}
           </div>
           <div className="model-css-face model-css-bottom" />
         </div>
@@ -474,7 +490,7 @@ function InteractiveModel({ cameraView }: { cameraView: CameraView }) {
 }
 
 function ViewThumbnail({ view, active }: { view: CameraView; active: boolean }) {
-  const stroke = active ? '#b65d47' : '#6f8583';
+  const stroke = active ? 'var(--signal)' : 'var(--muted-text)';
   if (view === 'top') {
     return <svg viewBox="0 0 120 72" className="size-full pb-6"><rect x="25" y="12" width="70" height="42" fill="none" stroke={stroke} /><circle cx="34" cy="21" r="3" fill="none" stroke={stroke} /><circle cx="86" cy="21" r="3" fill="none" stroke={stroke} /><circle cx="34" cy="45" r="3" fill="none" stroke={stroke} /><circle cx="86" cy="45" r="3" fill="none" stroke={stroke} /></svg>;
   }
@@ -504,16 +520,16 @@ function StatusLights({ status }: { status: TaskStatus }) {
   };
 
   return (
-    <div className="absolute bottom-5 left-6 z-10 flex border border-[#c7d5d3] bg-[#f8faf9]/92 backdrop-blur-sm" aria-label="任务阶段指示灯">
+    <div className="absolute bottom-6 left-7 z-10 flex overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)] shadow-[var(--shadow)]" aria-label="任务阶段指示灯">
       {steps.map((step, index) => {
         const state = stateFor(index);
-        const lampClass = state.tone === 'done' ? 'bg-[#2f8f83]' : state.tone === 'active' ? 'animate-pulse bg-[#b65d47]' : state.tone === 'error' ? 'bg-[#b65d47]' : 'bg-[#9cafac]';
+        const lampClass = state.tone === 'done' ? 'bg-[var(--signal)]' : state.tone === 'active' ? 'animate-pulse bg-[var(--signal)]' : state.tone === 'error' ? 'bg-[var(--danger)]' : 'bg-[var(--soft-text)]';
         return (
-          <div key={step.number} className="flex min-w-[118px] items-center gap-2.5 border-r border-[#d2dddb] px-3 py-2.5 last:border-r-0">
+          <div key={step.number} className="flex min-w-[118px] items-center gap-2.5 border-r border-[var(--line)] px-3 py-2.5 last:border-r-0">
             <span className={`size-2.5 shrink-0 rounded-full ${lampClass}`} />
             <span className="min-w-0">
-              <span className="block font-mono text-[10px] tracking-[0.14em] text-[#8ba09e]">{step.number} / {state.label}</span>
-              <span className="mt-0.5 block truncate text-xs text-[#405654]">{step.title}</span>
+              <span className="block font-mono text-[10px] tracking-[0.14em] text-[var(--soft-text)]">{step.number} / {state.label}</span>
+              <span className="mt-0.5 block truncate text-xs text-[var(--text)]">{step.title}</span>
             </span>
           </div>
         );
@@ -553,33 +569,33 @@ function SpatialCommandPanel({ prompt, setPrompt, running, submit, targets, sele
   };
 
   return (
-    <aside className="flex min-h-[700px] min-w-0 flex-col border-t border-[#c9d8d6] bg-[#f7faf9] xl:border-t-0 xl:border-l" aria-label="空间指令界面">
-      <div className="border-b border-[#d2dddb] px-4 py-4">
-        <p className="font-mono text-xs tracking-[0.16em] text-[#2f7f7c]">SPACE COMMAND</p>
-        <div className="mt-1 flex items-center justify-between gap-3 text-xs text-[#748987]">
+    <aside className="flex min-h-[700px] min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--panel)] shadow-[var(--shadow)]" aria-label="空间指令界面">
+      <div className="border-b border-[var(--line)] px-5 py-5">
+        <p className="font-mono text-xs tracking-[0.16em] text-[var(--signal)]">SPACE COMMAND</p>
+        <div className="mt-1.5 flex items-center justify-between gap-3 text-xs text-[var(--muted-text)]">
           <span>用空间关系描述模型修改</span>
-          <span className={`size-1.5 rounded-full ${safeMode ? 'bg-[#2f8f83]' : 'bg-[#c68a45]'}`} />
+          <span className={`size-1.5 rounded-full ${safeMode ? 'bg-[var(--signal)]' : 'bg-[#c68a45]'}`} />
         </div>
       </div>
 
       <Tabs defaultValue="space" className="min-h-0 flex-1 gap-0">
-        <TabsList variant="line" className="grid h-12 w-full grid-cols-3 gap-0 border-b border-[#d2dddb] p-0">
-          <TabsTrigger value="object" className="h-12 rounded-none px-1 text-xs text-[#7c908e] data-active:text-[#9d4936]">01 对象</TabsTrigger>
-          <TabsTrigger value="parameters" className="h-12 rounded-none px-1 text-xs text-[#7c908e] data-active:text-[#9d4936]">02 构件</TabsTrigger>
-          <TabsTrigger value="space" className="h-12 rounded-none px-1 text-xs text-[#7c908e] data-active:text-[#9d4936]">03 空间</TabsTrigger>
+        <TabsList variant="line" className="grid h-12 w-full grid-cols-3 gap-0 border-b border-[var(--line)] p-0">
+          <TabsTrigger value="object" className="h-12 rounded-none px-1 text-xs text-[var(--muted-text)] data-active:text-[var(--signal)]">01 对象</TabsTrigger>
+          <TabsTrigger value="parameters" className="h-12 rounded-none px-1 text-xs text-[var(--muted-text)] data-active:text-[var(--signal)]">02 构件</TabsTrigger>
+          <TabsTrigger value="space" className="h-12 rounded-none px-1 text-xs text-[var(--muted-text)] data-active:text-[var(--signal)]">03 空间</TabsTrigger>
         </TabsList>
 
         <TabsContent value="object" className="m-0 min-h-0 p-4">
-          <div className="grid h-full min-h-56 place-items-center border border-dashed border-[#cbd8d6] bg-[#f2f6f5]">
+          <div className="grid h-full min-h-56 place-items-center rounded-xl border border-dashed border-[var(--line)] bg-[var(--workspace)]">
             <div className="text-center">
-              <p className="font-mono text-[10px] tracking-[0.16em] text-[#a0b0ae]">EMPTY SLOT / 01</p>
-              <p className="mt-2 text-xs text-[#839795]">等待从模型中选择对象</p>
+              <p className="font-mono text-[10px] tracking-[0.16em] text-[var(--soft-text)]">EMPTY SLOT / 01</p>
+              <p className="mt-2 text-xs text-[var(--muted-text)]">等待从模型中选择对象</p>
             </div>
           </div>
         </TabsContent>
 
         <TabsContent value="parameters" className="m-0 min-h-0 overflow-y-auto p-4">
-          <p className="mb-4 text-xs leading-5 text-[#718684]">定义构件本身的尺寸和特征，再写入空间指令。</p>
+          <p className="mb-4 text-xs leading-5 text-[var(--muted-text)]">定义构件本身的尺寸和特征，再写入空间指令。</p>
           <div className="grid grid-cols-2 gap-3">
             <ParameterField label="长度 / mm" value={parameters.length} onChange={(value) => setParameters((current) => ({ ...current, length: value }))} />
             <ParameterField label="宽度 / mm" value={parameters.width} onChange={(value) => setParameters((current) => ({ ...current, width: value }))} />
@@ -588,44 +604,44 @@ function SpatialCommandPanel({ prompt, setPrompt, running, submit, targets, sele
             <ParameterField label="孔径 / mm" value={parameters.diameter} onChange={(value) => setParameters((current) => ({ ...current, diameter: value }))} />
             <ParameterField label="倒圆 / mm" value={parameters.fillet} onChange={(value) => setParameters((current) => ({ ...current, fillet: value }))} />
           </div>
-          <Button variant="outline" onClick={writeParameters} className="mt-4 h-9 w-full rounded-none border-[#79a3a0] bg-[#e8f1f0] text-xs text-[#2f7f7c] hover:bg-[#dcebea] hover:text-[#205f5d]">写入空间指令</Button>
+          <Button variant="outline" onClick={writeParameters} className="mt-4 h-9 w-full rounded-lg border-[var(--signal)] bg-[var(--signal-soft)] text-xs text-[var(--text)] hover:bg-[var(--signal)] hover:text-[var(--primary-foreground)]">写入空间指令</Button>
         </TabsContent>
 
         <TabsContent value="space" className="m-0 min-h-0 overflow-y-auto p-4">
-          <p className="mb-3 text-xs leading-5 text-[#718684]">选择关系短语，组合“对象 + 方位 + 参照 + 数值”。</p>
+          <p className="mb-3 text-xs leading-5 text-[var(--muted-text)]">选择关系短语，组合“对象 + 方位 + 参照 + 数值”。</p>
           <div className="space-y-2">
             {relations.map((relation) => (
-              <button key={relation} onClick={() => insertText(relation)} className="w-full border border-[#d1dcda] bg-white/65 px-3 py-2.5 text-left text-sm leading-5 text-[#3e5452] transition-colors hover:border-[#b65d47]/60 hover:bg-[#f7ece8] hover:text-[#793b2d]">
+              <button key={relation} onClick={() => insertText(relation)} className="w-full rounded-lg border border-[var(--line)] bg-[var(--raised)] px-3 py-2.5 text-left text-sm leading-5 text-[var(--text)] transition-colors hover:border-[var(--signal)] hover:bg-[var(--signal-soft)]">
                 {relation}
               </button>
             ))}
           </div>
-          <div className="mt-4 grid grid-cols-2 gap-px bg-[#cdd9d7] font-mono text-[10px]">
-            <span className="bg-[#f7faf9] p-2 text-[#829593]">参照 / 基准面</span>
-            <span className="bg-[#f7faf9] p-2 text-[#829593]">坐标 / 世界坐标</span>
-            <span className="bg-[#f7faf9] p-2 text-[#829593]">方向 / +Z</span>
-            <span className="bg-[#f7faf9] p-2 text-[#829593]">约束 / 保持关联</span>
+          <div className="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-[var(--line)] font-mono text-[10px]">
+            <span className="bg-[var(--panel)] p-2 text-[var(--soft-text)]">参照 / 基准面</span>
+            <span className="bg-[var(--panel)] p-2 text-[var(--soft-text)]">坐标 / 世界坐标</span>
+            <span className="bg-[var(--panel)] p-2 text-[var(--soft-text)]">方向 / +Z</span>
+            <span className="bg-[var(--panel)] p-2 text-[var(--soft-text)]">约束 / 保持关联</span>
           </div>
         </TabsContent>
       </Tabs>
 
-      <div className="border-t border-[#d2dddb]">
-        <div className="flex items-center justify-between gap-3 border-b border-[#d2dddb] px-4 py-2 font-mono text-[10px] text-[#829593]">
-          <span className="flex min-w-0 items-center gap-2"><Command className="size-3.5 shrink-0 text-[#b65d47]" /><span className="truncate">目标 / {targets}</span></span>
+      <div className="border-t border-[var(--line)]">
+        <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] px-4 py-2 font-mono text-[10px] text-[var(--soft-text)]">
+          <span className="flex min-w-0 items-center gap-2"><Command className="size-3.5 shrink-0 text-[var(--signal)]" /><span className="truncate">目标 / {targets}</span></span>
           <span>UTF-8</span>
         </div>
         <Textarea
           value={prompt}
           onChange={(event) => setPrompt(event.target.value)}
-          className="min-h-40 resize-none rounded-none border-0 bg-white/35 px-4 py-3 text-sm leading-6 text-[#263b3a] shadow-none focus-visible:ring-0"
+          className="min-h-40 resize-none rounded-none border-0 bg-[var(--workspace)] px-4 py-3 text-sm leading-6 text-[var(--text)] shadow-none focus-visible:ring-0"
           placeholder="描述你希望创建或修改的模型……"
         />
-        <div className="border-t border-[#d2dddb] p-3">
-          <div className="mb-3 flex items-center justify-between gap-3 font-mono text-[10px] text-[#829593]">
+        <div className="border-t border-[var(--line)] p-3">
+          <div className="mb-3 flex items-center justify-between gap-3 font-mono text-[10px] text-[var(--soft-text)]">
             <span className="truncate">{latestLog}</span>
             <span className="shrink-0">{jobId}</span>
           </div>
-          <Button onClick={submit} disabled={running || !prompt.trim() || selectedCount === 0} className="h-11 w-full rounded-none bg-[#b65d47] text-white hover:bg-[#9f4e3a]"><Play className="size-4 fill-current" />{running ? '正在解析空间关系' : '提交空间指令'}</Button>
+          <Button onClick={submit} disabled={running || !prompt.trim() || selectedCount === 0} className="h-11 w-full rounded-lg bg-[var(--signal)] text-[var(--primary-foreground)] hover:brightness-95"><Play className="size-4 fill-current" />{running ? '正在解析空间关系' : '提交空间指令'}</Button>
         </div>
       </div>
     </aside>
@@ -634,9 +650,9 @@ function SpatialCommandPanel({ prompt, setPrompt, running, submit, targets, sele
 
 function ParameterField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
   return (
-    <label className="space-y-1.5 text-xs text-[#718684]">
+    <label className="space-y-1.5 text-xs text-[var(--muted-text)]">
       <span>{label}</span>
-      <Input type="number" value={value} onChange={(event) => onChange(event.target.value)} className="h-9 rounded-none border-[#cbd8d6] bg-white/60 font-mono text-[#304644] focus-visible:border-[#2f7f7c] focus-visible:ring-0" />
+      <Input type="number" value={value} onChange={(event) => onChange(event.target.value)} className="h-9 rounded-lg border-[var(--line)] bg-[var(--raised)] font-mono text-[var(--text)] focus-visible:border-[var(--signal)] focus-visible:ring-0" />
     </label>
   );
 }

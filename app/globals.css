@@ -30,7 +30,7 @@
 }
 
 :root,
-.dark {
+.theme-light {
   --background: #edf3f2;
   --foreground: #26373b;
   --card: #f7faf9;
@@ -49,11 +49,62 @@
   --border: #cbd8d6;
   --input: #cbd8d6;
   --ring: #2f7f7c;
+  --app-bg: #c9cccf;
+  --chrome: #f6f7f5;
+  --workspace: #f0f2ef;
+  --panel: #fafbf9;
+  --raised: #e7ebe7;
+  --text: #252c2b;
+  --muted-text: #6f7a78;
+  --soft-text: #98a19f;
+  --line: rgb(37 44 43 / 0.12);
+  --signal: #769700;
+  --signal-soft: #e8f2c1;
+  --danger: #b65d47;
+  --model-line: #405452;
+  --model-grid: rgb(63 83 81 / 0.1);
+  --shadow: 0 18px 45px rgb(46 55 54 / 0.13);
+}
+
+.theme-dark {
+  --background: #171a1b;
+  --foreground: #eef1ef;
+  --card: #25292a;
+  --card-foreground: #eef1ef;
+  --popover: #2c3031;
+  --popover-foreground: #eef1ef;
+  --primary: #cef20d;
+  --primary-foreground: #171a1b;
+  --secondary: #303536;
+  --secondary-foreground: #e8ece9;
+  --muted: #303536;
+  --muted-foreground: #9ba3a0;
+  --accent: #3a3f40;
+  --accent-foreground: #ffffff;
+  --destructive: #e17659;
+  --border: rgb(255 255 255 / 0.1);
+  --input: rgb(255 255 255 / 0.12);
+  --ring: #cef20d;
+  --app-bg: #b8bbc0;
+  --chrome: #202425;
+  --workspace: #171a1b;
+  --panel: #262a2b;
+  --raised: #343839;
+  --text: #eef1ef;
+  --muted-text: #a1a7a4;
+  --soft-text: #6e7673;
+  --line: rgb(255 255 255 / 0.09);
+  --signal: #cef20d;
+  --signal-soft: rgb(206 242 13 / 0.14);
+  --danger: #e17659;
+  --model-line: #c9d0cc;
+  --model-grid: rgb(255 255 255 / 0.055);
+  --shadow: 0 22px 55px rgb(14 17 18 / 0.3);
 }
 
 @layer base {
   * { @apply border-border outline-ring/50; }
-  html { color-scheme: light; }
+  html { color-scheme: light dark; }
   body {
     @apply bg-background text-foreground;
     margin: 0;
@@ -68,8 +119,8 @@ body::before {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  opacity: 0.22;
-  background-image: linear-gradient(rgb(47 127 124 / 0.08) 1px, transparent 1px), linear-gradient(90deg, rgb(47 127 124 / 0.08) 1px, transparent 1px);
+  opacity: 0.15;
+  background-image: linear-gradient(var(--model-grid) 1px, transparent 1px), linear-gradient(90deg, var(--model-grid) 1px, transparent 1px);
   background-size: 32px 32px;
   mask-image: linear-gradient(to bottom, black, transparent 70%);
 }
@@ -91,7 +142,7 @@ body::before {
 .model-css-face {
   position: absolute;
   inset: 0;
-  border: 1px solid #405a5e;
+  border: 1px solid var(--model-line);
   background: transparent;
   backface-visibility: visible;
 }
@@ -121,8 +172,13 @@ body::before {
 .model-css-inset {
   position: absolute;
   inset: 14px 22px;
-  border: 1px solid #718784;
+  border: 1px solid color-mix(in srgb, var(--model-line) 62%, transparent);
   background: transparent;
+}
+
+.model-grid {
+  background-image: linear-gradient(var(--model-grid) 1px, transparent 1px), linear-gradient(90deg, var(--model-grid) 1px, transparent 1px);
+  background-size: 32px 32px;
 }
 
 @media (prefers-reduced-motion: reduce) {

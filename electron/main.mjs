@@ -78,9 +78,14 @@ function createWindow() {
         const indicatorReady = Boolean(document.querySelector('[aria-label="任务阶段指示灯"]'));
         const modelRotationReady = Boolean(document.querySelector('[data-interactive-model]'));
         const spatialTabsReady = ['01 对象', '02 构件', '03 空间'].every((label) => findButton(label));
+        const themeToggle = document.querySelector('[aria-label="切换到浅色主题"]');
+        const darkThemeReady = Boolean(document.querySelector('main.theme-dark'));
         document.querySelector('[aria-label="切换到顶视"]')?.click();
         await wait(40);
         const cameraViewChanged = Boolean(document.querySelector('[data-camera-view="top"]'));
+        themeToggle?.click();
+        await wait(40);
+        const lightThemeReady = Boolean(document.querySelector('main.theme-light'));
         const submit = findButton('提交空间指令');
         submit?.click();
         await wait(80);
@@ -96,6 +101,8 @@ function createWindow() {
           indicatorReady,
           modelRotationReady,
           spatialTabsReady,
+          darkThemeReady,
+          lightThemeReady,
           cameraViewChanged,
           taskQueued,
         };
