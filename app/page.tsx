@@ -15,7 +15,6 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -194,20 +193,26 @@ export default function Home() {
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">软件连接</p>
             <span className="font-mono text-xs text-[#d7a15d]">{selected.length}/4</span>
           </div>
-          <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-2" aria-label="建模软件角标">
             {apps.map((app) => {
               const checked = selected.includes(app.id);
               const Icon = app.icon;
               return (
-                <label key={app.id} htmlFor={`app-${app.id}`} className={`flex cursor-pointer items-center gap-3 border p-3 transition-colors ${checked ? 'border-[#d7a15d]/40 bg-[#d7a15d]/[0.07]' : 'border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.04]'}`}>
-                  <Checkbox id={`app-${app.id}`} checked={checked} onCheckedChange={() => toggleApp(app.id)} aria-label={`选择 ${app.name}`} />
+                <button
+                  key={app.id}
+                  type="button"
+                  onClick={() => toggleApp(app.id)}
+                  aria-label={`选择 ${app.name}`}
+                  aria-pressed={checked}
+                  title={app.detail}
+                  className={`relative flex h-[76px] min-w-0 flex-col items-center justify-center gap-2 border transition-colors ${checked ? 'border-[#d7a15d]/55 bg-[#d7a15d]/[0.07] text-white' : 'border-white/[0.08] bg-white/[0.015] text-slate-500 hover:border-white/20 hover:text-slate-300'}`}
+                >
+                  <span className={`absolute top-2 right-2 size-1.5 rounded-full ${app.state === 'connected' ? 'bg-emerald-400' : app.state === 'offline' ? 'bg-rose-400' : 'bg-amber-400'}`} />
+                  <span className={`absolute top-0 left-0 size-3 border-t border-l ${checked ? 'border-[#d7a15d]' : 'border-transparent'}`} />
                   <Icon className={`size-5 ${checked ? 'text-[#d7a15d]' : 'text-slate-600'}`} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium">{app.name}</span>
-                    <span className="block truncate text-xs text-slate-500">{app.detail}</span>
-                  </span>
-                  <span className={`size-1.5 rounded-full ${app.state === 'connected' ? 'bg-emerald-400' : app.state === 'offline' ? 'bg-rose-400' : 'bg-amber-400'}`} />
-                </label>
+                  <span className="max-w-full truncate px-1 text-xs font-medium">{app.name}</span>
+                  <span className={`absolute right-1.5 bottom-1 font-mono text-[8px] tracking-wider ${checked ? 'text-[#d7a15d]/70' : 'text-slate-700'}`}>{checked ? 'ON' : 'OFF'}</span>
+                </button>
               );
             })}
           </div>
@@ -342,51 +347,35 @@ function InteractiveModel({ cameraView }: { cameraView: CameraView }) {
     controls.maxDistance = 30;
     controls.update();
 
-    scene.add(new THREE.HemisphereLight(0xc7d7e6, 0x182028, 2.2));
-    const keyLight = new THREE.DirectionalLight(0xffe2bb, 3.3);
-    keyLight.position.set(6, 10, 8);
-    scene.add(keyLight);
-    const rimLight = new THREE.DirectionalLight(0x6ba6c9, 1.8);
-    rimLight.position.set(-8, 4, -7);
-    scene.add(rimLight);
-
     const assembly = new THREE.Group();
     const bodyGeometry = new THREE.BoxGeometry(10, 2.4, 6);
-    const bodyMaterial = new THREE.MeshStandardMaterial({ color: 0x111a21, metalness: 0.42, roughness: 0.54 });
-    const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
-    assembly.add(body);
-    assembly.add(new THREE.LineSegments(new THREE.EdgesGeometry(bodyGeometry), new THREE.LineBasicMaterial({ color: 0xc8d2d9 })));
+    assembly.add(new THREE.LineSegments(new THREE.EdgesGeometry(bodyGeometry), new THREE.LineBasicMaterial({ color: 0xb8c7d1 })));
 
     const insetGeometry = new THREE.BoxGeometry(7.8, 1.25, 0.035);
-    const insetMaterial = new THREE.MeshBasicMaterial({ color: 0x0b1116, transparent: true, opacity: 0.55 });
-    const frontInset = new THREE.Mesh(insetGeometry, insetMaterial);
-    frontInset.position.set(0, -0.05, 3.025);
-    assembly.add(frontInset);
     const frontEdges = new THREE.LineSegments(new THREE.EdgesGeometry(insetGeometry), new THREE.LineBasicMaterial({ color: 0x52616c }));
-    frontEdges.position.copy(frontInset.position);
+    frontEdges.position.set(0, -0.05, 3.025);
     assembly.add(frontEdges);
 
     const topGeometry = new THREE.BoxGeometry(9.7, 0.12, 5.7);
-    const top = new THREE.Mesh(topGeometry, new THREE.MeshStandardMaterial({ color: 0x17222b, metalness: 0.34, roughness: 0.46 }));
-    top.position.y = 1.26;
-    assembly.add(top);
     const topEdges = new THREE.LineSegments(new THREE.EdgesGeometry(topGeometry), new THREE.LineBasicMaterial({ color: 0x71808b }));
-    topEdges.position.copy(top.position);
+    topEdges.position.y = 1.26;
     assembly.add(topEdges);
 
-    const holeMaterial = new THREE.MeshStandardMaterial({ color: 0xd7a15d, emissive: 0x3b210c, metalness: 0.65, roughness: 0.35 });
     const holeGeometry = new THREE.TorusGeometry(0.38, 0.09, 12, 36);
     const boreGeometry = new THREE.CylinderGeometry(0.27, 0.27, 0.15, 28);
-    const boreMaterial = new THREE.MeshBasicMaterial({ color: 0x050708 });
+    const featureMaterial = new THREE.LineBasicMaterial({ color: 0xd7a15d });
+    const boreMaterial = new THREE.LineBasicMaterial({ color: 0x83919b });
     [[-3.75, -1.8], [3.75, -1.8], [-3.75, 1.8], [3.75, 1.8]].forEach(([x, z]) => {
-      const ring = new THREE.Mesh(holeGeometry, holeMaterial);
+      const ring = new THREE.LineSegments(new THREE.EdgesGeometry(holeGeometry, 24), featureMaterial);
       ring.rotation.x = Math.PI / 2;
       ring.position.set(x, 1.39, z);
       assembly.add(ring);
-      const bore = new THREE.Mesh(boreGeometry, boreMaterial);
+      const bore = new THREE.LineSegments(new THREE.EdgesGeometry(boreGeometry, 24), boreMaterial);
       bore.position.set(x, 1.36, z);
       assembly.add(bore);
     });
+    holeGeometry.dispose();
+    boreGeometry.dispose();
     assembly.rotation.y = -0.12;
     scene.add(assembly);
 
