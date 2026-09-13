@@ -238,10 +238,10 @@ type ModelPreviewProps = {
 
 function ModelPreview({ taskStatus, apps, selected, toggleApp, safeMode, setSafeMode, theme }: ModelPreviewProps) {
   const [view, setView] = useState<CameraView>('perspective');
-  const views: { id: CameraView; label: string; detail: string }[] = [
-    { id: 'perspective', label: '透视', detail: '自由旋转' },
-    { id: 'top', label: '顶视', detail: 'XY 平面' },
-    { id: 'right', label: '右视', detail: 'YZ 平面' },
+  const views: { id: CameraView; number: string; name?: string; detail: string }[] = [
+    { id: 'perspective', number: '视角01', name: '透视', detail: '自由旋转' },
+    { id: 'top', number: '视角02', name: '顶视', detail: 'XY 平面' },
+    { id: 'right', number: '视角03', name: '右视', detail: 'YZ 平面' },
   ];
 
   return (
@@ -287,13 +287,16 @@ function ModelPreview({ taskStatus, apps, selected, toggleApp, safeMode, setSafe
           <button
             key={item.id}
             onClick={() => setView(item.id)}
-            aria-label={`切换到${item.label}`}
+            aria-label={`切换到${item.name || '无名'}`}
             className={`group relative h-24 overflow-hidden rounded-lg border text-left transition-colors ${view === item.id ? 'border-[var(--signal)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)] hover:bg-[var(--raised)]'}`}
           >
             <ViewThumbnail view={item.id} active={view === item.id} />
             <span className="absolute inset-x-2 bottom-2 flex items-end justify-between">
-              <span className={view === item.id ? 'text-[var(--text)]' : 'text-[var(--muted-text)]'}>{item.label}</span>
-              <span className="font-mono text-[8px] text-[var(--soft-text)]">{item.detail}</span>
+              <span className="min-w-0">
+                <span className="block font-mono text-[8px] tracking-wider text-[var(--soft-text)]">{item.number}</span>
+                <span className={`block truncate text-xs ${view === item.id ? 'text-[var(--text)]' : 'text-[var(--muted-text)]'}`}>{item.name || '无名'}</span>
+              </span>
+              <span className="pb-0.5 font-mono text-[8px] text-[var(--soft-text)]">{item.detail}</span>
             </span>
           </button>
         ))}

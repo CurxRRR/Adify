@@ -76,6 +76,7 @@ function createWindow() {
       const promptReady = Boolean(document.querySelector('textarea[placeholder="描述你希望创建或修改的模型……"]'));
         const viewModesReady = ['透视', '顶视', '右视'].every((label) => document.querySelector('[aria-label="切换到' + label + '"]'));
         const cameraModelsReady = document.querySelectorAll('.camera-model').length === 3;
+        const cameraLabelsReady = ['视角01', '视角02', '视角03'].every((label) => document.body.textContent.includes(label));
         const indicatorReady = Boolean(document.querySelector('[aria-label="任务阶段指示灯"]'));
         const modelRotationReady = Boolean(document.querySelector('[data-interactive-model]'));
         const spatialTabsReady = ['01 对象', '02 构件', '03 空间'].every((label) => findButton(label));
@@ -100,6 +101,7 @@ function createWindow() {
           promptReady,
           viewModesReady,
           cameraModelsReady,
+          cameraLabelsReady,
           indicatorReady,
           modelRotationReady,
           spatialTabsReady,
