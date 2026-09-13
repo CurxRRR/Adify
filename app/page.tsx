@@ -422,6 +422,9 @@ function ModelPreview({
     ? { perspective: '透视图', top: '顶视图', right: '右视图', left: '左视图', front: '正视图', bottom: '底视图' }
     : { perspective: 'Perspective View', top: 'Top View', right: 'Right View', left: 'Left View', front: 'Front View', bottom: 'Bottom View' };
   const unnamed = language === 'zh' ? '暂无名' : 'Untitled';
+  const chineseViewNumbers = ['壹', '贰', '叁', '肆', '伍', '陆', '柒', '捌', '玖', '拾'];
+  const viewNumber = (index: number) =>
+    language === 'zh' ? chineseViewNumbers[index] || String(index + 1) : String(index + 1).padStart(2, '0');
   const displayViewName = (item: CameraPreset) =>
     item.useDirectionName ? directionNames[item.direction] : item.name?.trim() || unnamed;
   const addView = () => {
@@ -510,14 +513,14 @@ function ModelPreview({
                 onClick={() => setActiveViewId(item.id)}
                 aria-label={
                   language === 'zh'
-                    ? `切换到视角 ${String(index + 1).padStart(2, '0')}，${name}，${directionNames[item.direction]}`
+                    ? `切换到视角 ${viewNumber(index)}，${name}，${directionNames[item.direction]}`
                     : `Switch to view ${String(index + 1).padStart(2, '0')}, ${name}, ${directionNames[item.direction]}`
                 }
                 className={`group relative min-h-32 flex-1 overflow-hidden border-b border-[var(--line)] text-left transition-colors ${active ? 'bg-[var(--signal-soft)] shadow-[inset_3px_0_0_var(--signal)]' : 'bg-[var(--panel)] hover:bg-[var(--raised)]'}`}
               >
                 <ViewThumbnail view={item.direction} active={active} theme={theme} />
                 <span className="absolute top-0 left-0 z-10 flex max-w-full items-center gap-1 border-r border-b border-[var(--signal)] bg-[var(--signal)] px-[2px] py-[1px] text-[var(--primary-foreground)]">
-                  <span className="font-mono text-[9px] opacity-70">{String(index + 1).padStart(2, '0')}</span>
+                  <span className="font-mono text-[9px] opacity-70">{viewNumber(index)}</span>
                   <span className="truncate text-[11px] font-medium">{name}</span>
                 </span>
                 {!item.useDirectionName ? (
