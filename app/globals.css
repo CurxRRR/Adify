@@ -31,29 +31,29 @@
 
 :root,
 .dark {
-  --background: #07090b;
-  --foreground: #e8edf2;
-  --card: #0b1015;
-  --card-foreground: #e8edf2;
-  --popover: #0b1015;
-  --popover-foreground: #e8edf2;
-  --primary: #d7a15d;
-  --primary-foreground: #090a0b;
-  --secondary: #151b22;
-  --secondary-foreground: #d8e0e7;
-  --muted: #151b22;
-  --muted-foreground: #7d8a99;
-  --accent: #19232b;
-  --accent-foreground: #e8edf2;
-  --destructive: #fb7185;
-  --border: rgb(255 255 255 / 0.1);
-  --input: rgb(255 255 255 / 0.1);
-  --ring: #d7a15d;
+  --background: #edf3f2;
+  --foreground: #26373b;
+  --card: #f7faf9;
+  --card-foreground: #26373b;
+  --popover: #f7faf9;
+  --popover-foreground: #26373b;
+  --primary: #2f7f7c;
+  --primary-foreground: #ffffff;
+  --secondary: #dfe9e7;
+  --secondary-foreground: #304846;
+  --muted: #e3ecea;
+  --muted-foreground: #718684;
+  --accent: #dce9e7;
+  --accent-foreground: #254542;
+  --destructive: #b65d47;
+  --border: #cbd8d6;
+  --input: #cbd8d6;
+  --ring: #2f7f7c;
 }
 
 @layer base {
   * { @apply border-border outline-ring/50; }
-  html { color-scheme: dark; }
+  html { color-scheme: light; }
   body {
     @apply bg-background text-foreground;
     margin: 0;
@@ -69,7 +69,7 @@ body::before {
   inset: 0;
   pointer-events: none;
   opacity: 0.22;
-  background-image: linear-gradient(rgb(215 161 93 / 0.035) 1px, transparent 1px), linear-gradient(90deg, rgb(215 161 93 / 0.035) 1px, transparent 1px);
+  background-image: linear-gradient(rgb(47 127 124 / 0.08) 1px, transparent 1px), linear-gradient(90deg, rgb(47 127 124 / 0.08) 1px, transparent 1px);
   background-size: 32px 32px;
   mask-image: linear-gradient(to bottom, black, transparent 70%);
 }
@@ -91,7 +91,7 @@ body::before {
 .model-css-face {
   position: absolute;
   inset: 0;
-  border: 1px solid #b8c5ce;
+  border: 1px solid #405a5e;
   background: transparent;
   backface-visibility: visible;
 }
@@ -121,7 +121,7 @@ body::before {
 .model-css-inset {
   position: absolute;
   inset: 14px 22px;
-  border: 1px solid #52616c;
+  border: 1px solid #718784;
   background: transparent;
 }
 
