@@ -884,6 +884,7 @@ function RhinoModelCanvas({
       : null;
     const localMaterials: THREE.Material[] = [];
     const localGeometries: THREE.BufferGeometry[] = [];
+    let silhouetteMaterial: THREE.ShaderMaterial | null = null;
     let frame = 0;
     let cancelled = false;
     let fittedDistance = 10;
@@ -909,6 +910,10 @@ function RhinoModelCanvas({
       const bounds = new THREE.Box3().setFromObject(model);
       const size = bounds.getSize(new THREE.Vector3());
       const maxDimension = Math.max(size.x, size.y, size.z, 1);
+      if (silhouetteMaterial) {
+        silhouetteMaterial.uniforms.outlineWidth.value =
+          maxDimension * 0.0014;
+      }
       const verticalFov = THREE.MathUtils.degToRad(camera.fov);
       fittedDistance =
         (maxDimension / (2 * Math.tan(verticalFov / 2))) *
@@ -959,7 +964,6 @@ function RhinoModelCanvas({
 
         const depthMaterial = new THREE.MeshBasicMaterial({
           color: palette.background,
-          colorWrite: false,
           depthWrite: true,
           polygonOffset: true,
           polygonOffsetFactor: 1,
@@ -970,16 +974,52 @@ function RhinoModelCanvas({
           transparent: true,
           opacity: interactive ? 0.94 : 0.98,
         });
-        localMaterials.push(depthMaterial, outlineMaterial);
+        silhouetteMaterial = new THREE.ShaderMaterial({
+          uniforms: {
+            outlineColor: { value: new THREE.Color(palette.line) },
+            outlineWidth: { value: 0 },
+          },
+          vertexShader: `
+            uniform float outlineWidth;
+
+            void main() {
+              vec3 expandedPosition = position + normalize(normal) * outlineWidth;
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(expandedPosition, 1.0);
+            }
+          `,
+          fragmentShader: `
+            uniform vec3 outlineColor;
+
+            void main() {
+              gl_FragColor = vec4(outlineColor, 1.0);
+            }
+          `,
+          side: THREE.BackSide,
+          depthWrite: false,
+        });
+        localMaterials.push(
+          depthMaterial,
+          outlineMaterial,
+          silhouetteMaterial,
+        );
 
         meshes.forEach((mesh) => {
           mesh.material = depthMaterial;
+          mesh.renderOrder = 0;
+
+          const silhouette = new THREE.Mesh(
+            mesh.geometry,
+            silhouetteMaterial!,
+          );
+          silhouette.renderOrder = 1;
+          mesh.add(silhouette);
+
           const outlineGeometry = new THREE.EdgesGeometry(mesh.geometry, 32);
           const outline = new THREE.LineSegments(
             outlineGeometry,
             outlineMaterial,
           );
-          outline.renderOrder = 1;
+          outline.renderOrder = 2;
           localGeometries.push(outlineGeometry);
           mesh.add(outline);
         });
