@@ -161,14 +161,17 @@ export default function Home() {
   };
 
   return (
-    <main className="min-h-screen bg-[#070a0d] text-[#e8edf2]">
-      <header className="flex h-16 items-center justify-between border-b border-white/10 px-5 lg:px-8">
+    <main className="min-h-screen bg-[#07090b] text-[#e8edf2]">
+      <header className="flex h-16 items-center justify-between border-b border-white/10 px-5 shadow-[inset_0_2px_0_#7a3f27] lg:px-8">
         <div className="flex items-center gap-3">
-          <div className="grid size-9 place-items-center border border-cyan-400/35 bg-cyan-400/10 text-cyan-300"><Box className="size-5" /></div>
+          <div className="grid size-9 place-items-center border border-[#d7a15d]/40 bg-[#d7a15d]/10 text-[#d7a15d]"><Box className="size-5" /></div>
           <div>
             <h1 className="text-[15px] font-semibold tracking-wide">建模控制台</h1>
             <p className="font-mono text-[11px] text-slate-500">LOCAL BRIDGE / 01</p>
           </div>
+        </div>
+        <div className="mx-8 hidden h-9 max-w-xl flex-1 items-center border border-white/[0.08] bg-white/[0.025] px-3 font-mono text-[11px] text-slate-600 lg:flex">
+          <span className="mr-4 text-[#d7a15d]">STATUS:</span><span>参数解析器待命</span><span className="ml-auto text-slate-700">[ SAFE MODE {safeMode ? '1' : '0'} ]</span>
         </div>
         <div className="flex items-center gap-3">
           <span className="hidden items-center gap-2 text-sm text-slate-400 sm:flex">
@@ -179,20 +182,20 @@ export default function Home() {
         </div>
       </header>
 
-      <div className="grid min-h-[calc(100vh-4rem)] grid-cols-1 xl:grid-cols-[270px_minmax(0,1fr)_320px]">
-        <aside className="border-b border-white/10 bg-[#090d11] p-5 xl:border-r xl:border-b-0">
+      <div className="grid min-h-[calc(100vh-4rem)] grid-cols-1 xl:grid-cols-[250px_minmax(0,1fr)_300px]">
+        <aside className="border-b border-white/10 bg-[#090c0f] p-5 xl:border-r xl:border-b-0">
           <div className="mb-5 flex items-center justify-between">
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">软件连接</p>
-            <span className="font-mono text-xs text-cyan-300">{selected.length}/4</span>
+            <span className="font-mono text-xs text-[#d7a15d]">{selected.length}/4</span>
           </div>
           <div className="space-y-2">
             {apps.map((app) => {
               const checked = selected.includes(app.id);
               const Icon = app.icon;
               return (
-                <label key={app.id} htmlFor={`app-${app.id}`} className={`flex cursor-pointer items-center gap-3 border p-3 transition-colors ${checked ? 'border-cyan-400/35 bg-cyan-400/[0.07]' : 'border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.04]'}`}>
+                <label key={app.id} htmlFor={`app-${app.id}`} className={`flex cursor-pointer items-center gap-3 border p-3 transition-colors ${checked ? 'border-[#d7a15d]/40 bg-[#d7a15d]/[0.07]' : 'border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.04]'}`}>
                   <Checkbox id={`app-${app.id}`} checked={checked} onCheckedChange={() => toggleApp(app.id)} aria-label={`选择 ${app.name}`} />
-                  <Icon className={`size-5 ${checked ? 'text-cyan-300' : 'text-slate-600'}`} />
+                  <Icon className={`size-5 ${checked ? 'text-[#d7a15d]' : 'text-slate-600'}`} />
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium">{app.name}</span>
                     <span className="block truncate text-xs text-slate-500">{app.detail}</span>
@@ -211,46 +214,53 @@ export default function Home() {
           </div>
         </aside>
 
-        <section className="flex min-w-0 flex-col p-5 lg:p-8">
-          <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <section className="flex min-w-0 flex-col p-5 lg:p-6">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-4">
             <div>
-              <p className="mb-2 font-mono text-xs text-cyan-300">COMMAND / 建模指令</p>
-              <h2 className="text-2xl font-semibold tracking-tight lg:text-3xl">告诉软件要建什么</h2>
+              <p className="mb-1 font-mono text-xs tracking-[0.18em] text-[#d7a15d]">MODEL COMMAND / 01</p>
+              <h2 className="text-2xl font-semibold tracking-tight">告诉软件要建什么</h2>
             </div>
-            <Button variant="outline" className="border-white/10 bg-transparent text-slate-300 hover:bg-white/5 hover:text-white" onClick={() => setPrompt('')}><RotateCcw className="size-4" />清空</Button>
-          </div>
-
-          <div className="relative flex min-h-[270px] flex-1 flex-col border border-white/10 bg-[#0b1015] shadow-[inset_0_1px_0_rgb(255_255_255/0.03)]">
-            <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
-              <div className="flex items-center gap-2 text-xs text-slate-500"><Command className="size-4" />自然语言 → 参数化步骤</div>
-              <span className="font-mono text-[11px] text-slate-600">UTF-8 / mm</span>
-            </div>
-            <Textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} className="min-h-[210px] flex-1 resize-none rounded-none border-0 bg-transparent p-5 text-base leading-7 text-slate-200 shadow-none focus-visible:ring-0" placeholder="例如：做一个带 4 个沉头孔的铝合金安装板……" />
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] bg-black/20 px-4 py-3">
-              <p className="text-xs text-slate-500">将发送到：{selected.map((id) => apps.find((app) => app.id === id)?.name).join('、') || '尚未选择'}</p>
-              <Button onClick={submit} disabled={running || !prompt.trim() || selected.length === 0} className="min-w-32 rounded-none bg-cyan-300 text-slate-950 hover:bg-cyan-200"><Play className="size-4 fill-current" />{running ? '正在提交' : '提交安全队列'}</Button>
+            <div className="flex items-center gap-5 font-mono text-[11px] text-slate-600">
+              <span>UNIT / mm</span><span>SAFE / {safeMode ? 'ON' : 'OFF'}</span><span>TARGET / {selected.length}</span>
+              <Button variant="outline" className="h-8 rounded-none border-white/10 bg-transparent text-slate-400 hover:bg-white/5 hover:text-white" onClick={() => setPrompt('')}><RotateCcw className="size-3.5" />清空</Button>
             </div>
           </div>
 
-          <div className="mt-5 grid gap-3 md:grid-cols-3">
+          <div className="grid min-h-[430px] flex-1 gap-3 lg:grid-cols-[minmax(0,1fr)_300px]">
+            <ModelPreview running={running} />
+
+            <div className="relative flex min-h-[300px] flex-col border border-white/10 bg-[#0b1015] shadow-[inset_0_1px_0_rgb(255_255_255/0.03)]">
+              <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
+                <div className="flex items-center gap-2 text-xs text-slate-500"><Command className="size-4 text-[#d7a15d]" />建模指令</div>
+                <span className="font-mono text-[11px] text-slate-600">UTF-8</span>
+              </div>
+              <Textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} className="min-h-[180px] flex-1 resize-none rounded-none border-0 bg-transparent p-4 text-[15px] leading-7 text-slate-200 shadow-none focus-visible:ring-0" placeholder="例如：做一个带 4 个沉头孔的铝合金安装板……" />
+              <div className="border-t border-white/[0.08] bg-black/20 p-3">
+                <p className="mb-3 truncate text-xs text-slate-500">目标：{selected.map((id) => apps.find((app) => app.id === id)?.name).join('、') || '尚未选择'}</p>
+                <Button onClick={submit} disabled={running || !prompt.trim() || selected.length === 0} className="h-10 w-full rounded-none bg-[#d7a15d] text-[#090a0b] hover:bg-[#e7b974]"><Play className="size-4 fill-current" />{running ? '正在提交' : '提交安全队列'}</Button>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-3 grid gap-3 md:grid-cols-3">
             {[
               ['01', '解析尺寸与特征', running ? '完成' : '待命'],
               ['02', '生成软件指令', running ? '处理中' : '待命'],
               ['03', '校验并执行', '等待'],
             ].map(([number, title, status], index) => (
-              <div key={number} className="border border-white/[0.08] bg-white/[0.02] p-4">
-                <div className="mb-3 flex items-center justify-between font-mono text-xs">
+              <div key={number} className={`border bg-white/[0.02] p-3 ${running && index < 2 ? 'border-[#d7a15d]/45' : 'border-white/[0.08]'}`}>
+                <div className="mb-2 flex items-center justify-between font-mono text-xs">
                   <span className="text-slate-600">{number}</span>
-                  <span className={running && index < 2 ? 'text-cyan-300' : 'text-slate-600'}>{status}</span>
+                  <span className={running && index < 2 ? 'text-[#d7a15d]' : 'text-slate-600'}>{status}</span>
                 </div>
                 <p className="text-sm text-slate-300">{title}</p>
-                {index === 1 && running ? <Progress value={58} className="mt-3 h-1 bg-white/10" /> : null}
+                {index === 1 && running ? <Progress value={58} className="mt-3 h-1 bg-white/10 [&_[data-slot=progress-indicator]]:bg-[#d7a15d]" /> : null}
               </div>
             ))}
           </div>
         </section>
 
-        <aside className="border-t border-white/10 bg-[#090d11] p-5 xl:border-t-0 xl:border-l">
+        <aside className="border-t border-white/10 bg-[#090c0f] p-5 xl:border-t-0 xl:border-l">
           <div className="mb-5 flex items-center justify-between">
             <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-slate-500"><TerminalSquare className="size-4" />运行记录</p>
             <button onClick={() => setLogs([])} className="text-xs text-slate-600 hover:text-slate-300">清除</button>
@@ -276,11 +286,87 @@ export default function Home() {
   );
 }
 
+function ModelPreview({ running }: { running: boolean }) {
+  const [view, setView] = useState<'perspective' | 'top' | 'exploded'>('perspective');
+  const views = [
+    { id: 'perspective' as const, label: '透视' },
+    { id: 'top' as const, label: '顶视' },
+    { id: 'exploded' as const, label: '爆炸' },
+  ];
+
+  return (
+    <div className="relative min-h-[430px] overflow-hidden border border-white/10 bg-[#090d10]">
+      <div className="flex h-11 items-center justify-between border-b border-white/[0.08] px-4">
+        <div>
+          <p className="font-mono text-xs tracking-[0.16em] text-[#d7a15d]">MODEL PREVIEW</p>
+          <p className="mt-0.5 text-[11px] text-slate-600">安装盒体 / 参数预览</p>
+        </div>
+        <div className="flex border border-white/10">
+          {views.map((item) => (
+            <button key={item.id} onClick={() => setView(item.id)} className={`h-7 border-r border-white/10 px-3 text-xs last:border-r-0 ${view === item.id ? 'bg-[#d7a15d] text-[#090a0b]' : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'}`}>{item.label}</button>
+          ))}
+        </div>
+      </div>
+
+      <svg viewBox="0 0 560 360" className="absolute inset-x-0 top-11 h-[calc(100%-2.75rem)] w-full" aria-label="100 × 60 × 20 毫米安装盒体工程预览">
+        <defs>
+          <pattern id="cad-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+            <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#263039" strokeWidth="0.7" />
+          </pattern>
+          <filter id="amber-glow"><feGaussianBlur stdDeviation="2" result="blur" /><feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
+        </defs>
+        <rect width="560" height="360" fill="url(#cad-grid)" />
+        <path d="M24 30h38M24 30v38M536 30h-38M536 30v38M24 330h38M24 330v-38M536 330h-38M536 330v-38" fill="none" stroke="#52606b" strokeWidth="1" />
+
+        {view === 'top' ? (
+          <g>
+            <rect x="122" y="74" width="310" height="190" fill="#111820" stroke="#e8edf2" strokeWidth="1.4" />
+            <rect x="140" y="92" width="274" height="154" fill="none" stroke="#56636d" strokeDasharray="6 5" />
+            {[[153,105],[401,105],[153,233],[401,233]].map(([cx, cy]) => <g key={`${cx}-${cy}`}><circle cx={cx} cy={cy} r="13" fill="#090d10" stroke="#d7a15d" strokeWidth="2" /><circle cx={cx} cy={cy} r="4" fill="#d7a15d" /></g>)}
+            <line x1="122" y1="288" x2="432" y2="288" stroke="#d7a15d" /><path d="M122 282v12M432 282v12" stroke="#d7a15d" /><text x="277" y="307" textAnchor="middle" fill="#d7a15d" fontSize="12" fontFamily="monospace">100 mm</text>
+            <line x1="462" y1="74" x2="462" y2="264" stroke="#d7a15d" /><path d="M456 74h12M456 264h12" stroke="#d7a15d" /><text x="480" y="174" fill="#d7a15d" fontSize="12" fontFamily="monospace" transform="rotate(90 480 174)">60 mm</text>
+          </g>
+        ) : (
+          <g>
+            <g transform={view === 'exploded' ? 'translate(0 -34)' : undefined} className="transition-transform duration-500">
+              <polygon points="140,105 350,70 465,135 255,174" fill="#121a21" stroke="#e8edf2" strokeWidth="1.4" />
+              <polygon points="153,111 348,79 450,136 256,164" fill="none" stroke="#56636d" strokeDasharray="5 5" />
+              {[[196,112],[345,88],[253,148],[407,126]].map(([cx, cy]) => <g key={`${cx}-${cy}`}><ellipse cx={cx} cy={cy} rx="9" ry="5" fill="#090d10" stroke="#d7a15d" strokeWidth="1.8" /><circle cx={cx} cy={cy} r="2.5" fill="#d7a15d" /></g>)}
+            </g>
+            <polygon points="255,174 465,135 465,255 255,294" fill="#0d141a" stroke="#e8edf2" strokeWidth="1.4" />
+            <polygon points="140,105 255,174 255,294 140,225" fill="#0b1116" stroke="#c2cbd2" strokeWidth="1.2" />
+            <path d="M279 185l162-30v78l-162 30z" fill="none" stroke="#3f4b54" />
+            <path d="M153 129l80 48v90l-80-48z" fill="none" stroke="#3f4b54" />
+            {view === 'exploded' ? (
+              <g stroke="#ef6a48" fill="none" filter="url(#amber-glow)">
+                <path d="M196 78v-44M345 54V18M253 114V70M407 92V48" strokeDasharray="4 4" />
+                <path d="M188 30h16M337 14h16M245 66h16M399 44h16" strokeWidth="4" />
+              </g>
+            ) : null}
+            <line x1="140" y1="315" x2="465" y2="255" stroke="#d7a15d" /><path d="M140 309v12M465 249v12" stroke="#d7a15d" /><text x="307" y="308" textAnchor="middle" fill="#d7a15d" fontSize="12" fontFamily="monospace" transform="rotate(-10 307 308)">100 mm</text>
+            <line x1="486" y1="135" x2="486" y2="255" stroke="#d7a15d" /><path d="M480 135h12M480 255h12" stroke="#d7a15d" /><text x="505" y="196" fill="#d7a15d" fontSize="12" fontFamily="monospace" transform="rotate(90 505 196)">20 mm</text>
+          </g>
+        )}
+
+        <g fontFamily="monospace" fontSize="11">
+          <text x="28" y="98" fill="#66737d">OBJECT / BOX-01</text>
+          <text x="28" y="116" fill="#66737d">FEATURE / HOLE × 4</text>
+          <text x="28" y="134" fill="#66737d">FILLET / R3</text>
+          <text x="412" y="306" fill="#66737d">VIEW / {view.toUpperCase()}</text>
+          <text x="412" y="324" fill={running ? '#d7a15d' : '#4ade80'}>{running ? 'ANALYSING' : 'GEOMETRY READY'}</text>
+        </g>
+      </svg>
+
+      {running ? <div className="model-scan pointer-events-none absolute inset-x-0 top-11 h-px bg-[#d7a15d] shadow-[0_0_14px_#d7a15d]" /> : null}
+    </div>
+  );
+}
+
 function LogRow({ time, text, tone }: LogEntry) {
   return (
     <div className="grid grid-cols-[58px_1fr] gap-2 border-l border-white/10 pl-3">
       <span className="text-slate-700">{time}</span>
-      <span className={{ good: 'text-emerald-400', warn: 'text-amber-400', active: 'text-cyan-300' }[tone]}>{text}</span>
+      <span className={{ good: 'text-emerald-400', warn: 'text-orange-400', active: 'text-[#d7a15d]' }[tone]}>{text}</span>
     </div>
   );
 }

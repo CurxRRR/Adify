@@ -31,14 +31,14 @@
 
 :root,
 .dark {
-  --background: #070a0d;
+  --background: #07090b;
   --foreground: #e8edf2;
   --card: #0b1015;
   --card-foreground: #e8edf2;
   --popover: #0b1015;
   --popover-foreground: #e8edf2;
-  --primary: #67e8f9;
-  --primary-foreground: #071013;
+  --primary: #d7a15d;
+  --primary-foreground: #090a0b;
   --secondary: #151b22;
   --secondary-foreground: #d8e0e7;
   --muted: #151b22;
@@ -48,7 +48,7 @@
   --destructive: #fb7185;
   --border: rgb(255 255 255 / 0.1);
   --input: rgb(255 255 255 / 0.1);
-  --ring: #67e8f9;
+  --ring: #d7a15d;
 }
 
 @layer base {
@@ -69,7 +69,20 @@ body::before {
   inset: 0;
   pointer-events: none;
   opacity: 0.22;
-  background-image: linear-gradient(rgb(255 255 255 / 0.025) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / 0.025) 1px, transparent 1px);
+  background-image: linear-gradient(rgb(215 161 93 / 0.035) 1px, transparent 1px), linear-gradient(90deg, rgb(215 161 93 / 0.035) 1px, transparent 1px);
   background-size: 32px 32px;
   mask-image: linear-gradient(to bottom, black, transparent 70%);
+}
+
+@keyframes model-scan {
+  from { transform: translateY(0); opacity: 0; }
+  12% { opacity: 0.8; }
+  88% { opacity: 0.8; }
+  to { transform: translateY(385px); opacity: 0; }
+}
+
+.model-scan { animation: model-scan 1.8s linear infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .model-scan { animation: none; }
 }

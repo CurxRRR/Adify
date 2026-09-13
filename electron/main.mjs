@@ -74,6 +74,10 @@ function createWindow() {
         const wait = (duration) => new Promise((resolve) => setTimeout(resolve, duration));
         const targetsReady = ['选择 Rhino', '选择 Blender', '选择 AutoCAD', '选择 SolidWorks'].every((label) => document.querySelector('[aria-label="' + label + '"]'));
         const promptReady = Boolean(document.querySelector('textarea')) && document.body.textContent.includes('告诉软件要建什么');
+        const viewModesReady = ['透视', '顶视', '爆炸'].every((label) => findButton(label));
+        findButton('爆炸')?.click();
+        await wait(40);
+        const explodedView = document.body.textContent.includes('VIEW / EXPLODED');
         const submit = findButton('提交安全队列');
         submit?.click();
         await wait(80);
@@ -85,6 +89,8 @@ function createWindow() {
           rootReady: Boolean(document.querySelector('#root > *')),
           targetsReady,
           promptReady,
+          viewModesReady,
+          explodedView,
           taskQueued,
         };
       })()`);
