@@ -9,7 +9,9 @@ import {
   CircleDot,
   Command,
   Cuboid,
+  ExternalLink,
   Layers3,
+  LoaderCircle,
   Moon,
   Play,
   Settings,
@@ -100,6 +102,7 @@ export default function Home() {
   const [models, setModels] = useState<DesktopModel[]>([]);
   const [loadedModel, setLoadedModel] = useState<DesktopModel | null>(null);
   const [modelDirectory, setModelDirectory] = useState('');
+  const [launchingApps, setLaunchingApps] = useState<string[]>([]);
   const [bridgeOnline, setBridgeOnline] = useState(false);
   const [statuses, setStatuses] = useState<AppStatus[]>([]);
   const [jobId, setJobId] = useState('尚未提交');
@@ -151,6 +154,48 @@ export default function Home() {
       return [];
     }
   }, [language]);
+
+  const launchApp = useCallback(
+    async (appId: 'rhino' | 'blender') => {
+      if (!window.modelingDesktop) {
+        addLog(
+          'warn',
+          language === 'zh'
+            ? '启动软件需要在 Electron 桌面版中操作'
+            : 'Application launching is available in the Electron desktop app',
+        );
+        return;
+      }
+      setLaunchingApps((current) => [...new Set([...current, appId])]);
+      try {
+        const result = await window.modelingDesktop.launchApp(
+          appId,
+          appId === 'rhino' ? loadedModel?.file : undefined,
+        );
+        addLog(
+          'good',
+          language === 'zh'
+            ? `${appId === 'rhino' ? 'Rhino' : 'Blender'} 已启动${result.openedModel ? '并打开当前模型' : ''}`
+            : `${appId === 'rhino' ? 'Rhino' : 'Blender'} launched${result.openedModel ? ' with the current model' : ''}`,
+        );
+        window.setTimeout(() => void refreshStatus(), 1600);
+      } catch (error) {
+        addLog(
+          'warn',
+          error instanceof Error
+            ? error.message
+            : language === 'zh'
+              ? '软件启动失败'
+              : 'Failed to launch application',
+        );
+      } finally {
+        setLaunchingApps((current) =>
+          current.filter((item) => item !== appId),
+        );
+      }
+    },
+    [addLog, language, loadedModel, refreshStatus],
+  );
 
   const createJob = useCallback(
     async (input: ModelingJobInput) => {
@@ -352,7 +397,7 @@ export default function Home() {
             <Box className="size-4" />
           </div>
           <h1 className="text-sm font-semibold tracking-wide">
-            {language === 'zh' ? '建模控制台' : 'Modeling Console'}
+            {language === 'zh' ? '阿迪' : 'Adify'}
           </h1>
         </div>
         <div className="relative flex items-center gap-2">
@@ -435,6 +480,8 @@ export default function Home() {
             modelRevision={modelRevision}
             modelFile={loadedModel?.file}
             model={loadedModel}
+            launchApp={launchApp}
+            launchingApps={launchingApps}
           />
         </section>
 
@@ -492,6 +539,8 @@ type ModelPreviewProps = {
   modelRevision: number;
   modelFile?: string;
   model: DesktopModel | null;
+  launchApp: (appId: 'rhino' | 'blender') => void;
+  launchingApps: string[];
 };
 
 function ModelPreview({
@@ -506,6 +555,8 @@ function ModelPreview({
   modelRevision,
   modelFile,
   model,
+  launchApp,
+  launchingApps,
 }: ModelPreviewProps) {
   const [views, setViews] = useState<CameraPreset[]>([
     { id: 'view-01', direction: 'left', useDirectionName: true },
@@ -586,37 +637,72 @@ function ModelPreview({
       >
         {apps.map((app) => {
           const active = selected.includes(app.id);
+          const launchId =
+            app.id === 'rhino' || app.id === 'blender' ? app.id : null;
+          const launching = launchingApps.includes(app.id);
           const Icon = app.icon;
           return (
-            <button
+            <div
               key={app.id}
-              type="button"
-              onClick={() => toggleApp(app.id)}
-              aria-label={
-                language === 'zh' ? `选择 ${app.name}` : `Select ${app.name}`
-              }
-              aria-pressed={active}
-              title={
-                language === 'zh'
-                  ? app.state === 'connected'
-                    ? '已连接'
-                    : app.state === 'offline'
-                      ? '未检测到连接'
-                      : '等待安装适配器'
-                  : app.state === 'connected'
-                    ? 'Connected'
-                    : app.state === 'offline'
-                      ? 'Connection not detected'
-                      : 'Adapter setup required'
-              }
-              className={`relative flex h-7 items-center gap-1.5 rounded-md border px-2 text-[11px] transition-colors ${active ? 'border-[var(--signal)] bg-[var(--signal-soft)] text-[var(--text)]' : 'border-[var(--line)] bg-[var(--panel)] text-[var(--muted-text)] hover:text-[var(--text)]'}`}
+              className={`flex h-7 overflow-hidden rounded-md border text-[11px] transition-colors ${active ? 'border-[var(--signal)] bg-[var(--signal-soft)] text-[var(--text)]' : 'border-[var(--line)] bg-[var(--panel)] text-[var(--muted-text)]'}`}
             >
-              <Icon className="size-3.5" />
-              <span>{app.name}</span>
-              <span
-                className={`size-1 rounded-full ${app.state === 'connected' ? 'bg-[var(--signal)]' : app.state === 'offline' ? 'bg-[var(--danger)]' : 'bg-[#c68a45]'}`}
-              />
-            </button>
+              <button
+                type="button"
+                onClick={() => toggleApp(app.id)}
+                aria-label={
+                  language === 'zh' ? `选择 ${app.name}` : `Select ${app.name}`
+                }
+                aria-pressed={active}
+                title={
+                  language === 'zh'
+                    ? app.state === 'connected'
+                      ? '已连接'
+                      : app.state === 'offline'
+                        ? '未检测到连接'
+                        : '等待安装适配器'
+                    : app.state === 'connected'
+                      ? 'Connected'
+                      : app.state === 'offline'
+                        ? 'Connection not detected'
+                        : 'Adapter setup required'
+                }
+                className="flex items-center gap-1.5 px-2 transition-colors hover:bg-[var(--raised)]"
+              >
+                <Icon className="size-3.5" />
+                <span>{app.name}</span>
+                <span
+                  className={`size-1 rounded-full ${app.state === 'connected' ? 'bg-[var(--signal)]' : app.state === 'offline' ? 'bg-[var(--danger)]' : 'bg-[#c68a45]'}`}
+                />
+              </button>
+              {launchId ? (
+                <button
+                  type="button"
+                  onClick={() => launchApp(launchId)}
+                  disabled={launching}
+                  aria-label={
+                    language === 'zh'
+                      ? `启动 ${app.name}`
+                      : `Launch ${app.name}`
+                  }
+                  title={
+                    language === 'zh'
+                      ? app.id === 'rhino'
+                        ? '启动 Rhino 并打开当前模型'
+                        : '启动 Blender'
+                      : app.id === 'rhino'
+                        ? 'Launch Rhino with the current model'
+                        : 'Launch Blender'
+                  }
+                  className="grid w-7 place-items-center border-l border-[var(--line)] transition-colors hover:bg-[var(--signal)] hover:text-[var(--primary-foreground)] disabled:opacity-50"
+                >
+                  {launching ? (
+                    <LoaderCircle className="size-3 animate-spin" />
+                  ) : (
+                    <ExternalLink className="size-3" />
+                  )}
+                </button>
+              ) : null}
+            </div>
           );
         })}
         <div className="ml-1 flex h-7 items-center gap-2 rounded-md border border-[var(--line)] bg-[var(--panel)] px-2 text-[10px] text-[var(--muted-text)]">
@@ -1640,12 +1726,12 @@ function ChatSidebar({
   return (
     <aside
       className="flex min-h-[700px] min-w-0 flex-col overflow-hidden bg-[var(--panel)]"
-      aria-label={language === 'zh' ? '智能对话侧栏' : 'AI chat sidebar'}
+      aria-label={language === 'zh' ? '阿迪对话侧栏' : 'Adify chat sidebar'}
     >
       <div className="flex h-12 items-center border-b border-[var(--line)] px-4">
         <div className="flex items-center justify-between gap-3">
           <p className="font-mono text-xs tracking-[0.16em] text-[var(--signal)]">
-            {language === 'zh' ? '智能对话' : 'AI Dialogue'}
+            {language === 'zh' ? '阿迪' : 'Adify'}
           </p>
           <span
             className={`size-2 rounded-full ${running ? 'animate-pulse bg-[var(--signal)]' : 'bg-[var(--soft-text)]'}`}
@@ -1660,8 +1746,8 @@ function ChatSidebar({
         <div className="max-w-[92%] rounded-xl rounded-tl-sm border border-[var(--line)] bg-[var(--raised)] px-3.5 py-3 text-sm leading-6 text-[var(--text)]">
           <p>
             {language === 'zh'
-              ? '工业挖掘机模型已载入。你可以直接描述要旋转、约束或调整的部件。'
-              : 'The excavator model is loaded. Describe the part you want to rotate, constrain, or adjust.'}
+              ? '我是阿迪。模型已载入，你可以直接描述要旋转、约束或调整的部件。'
+              : 'I am Adify. The model is loaded—describe the part you want to rotate, constrain, or adjust.'}
           </p>
           <p className="mt-2 font-mono text-[10px] text-[var(--soft-text)]">
             {language === 'zh' ? '48 个对象' : '48 Objects'}

@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: '建模控制台',
-  description: '统一控制 Rhino、Blender、AutoCAD 和 SolidWorks 的本地建模工作台',
+  title: '阿迪',
+  description: '阿迪：统一控制 Rhino、Blender、AutoCAD 和 SolidWorks 的本地建模助手',
 };
 
 export default function RootLayout({

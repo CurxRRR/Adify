@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld(
     getModels: () => ipcRenderer.invoke('modeling:get-models'),
     readModel: (fileName) =>
       ipcRenderer.invoke('modeling:read-model', fileName),
+    launchApp: (appId, modelFile) =>
+      ipcRenderer.invoke('modeling:launch-app', appId, modelFile),
     minimizeWindow: () => ipcRenderer.send('window:minimize'),
     toggleMaximizeWindow: () => ipcRenderer.send('window:toggle-maximize'),
     closeWindow: () => ipcRenderer.send('window:close'),

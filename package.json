@@ -1,7 +1,7 @@
 {
   "name": "modeling-control-center",
   "version": "0.1.0",
-  "description": "Rhino、Blender、AutoCAD 与 SolidWorks 的本地建模控制台",
+  "description": "阿迪（Adify）：Rhino、Blender、AutoCAD 与 SolidWorks 的本地建模助手",
   "private": true,
   "main": "electron/main.mjs",
   "engines": {
@@ -14,7 +14,7 @@
     "electron:dev": "node scripts/electron-dev.mjs",
     "electron:renderer": "vite build --config vite.electron.config.ts",
     "electron:smoke": "node scripts/electron-smoke.mjs",
-    "electron:smoke:packaged": "node scripts/electron-smoke.mjs \"release/win-unpacked/建模控制台.exe\"",
+    "electron:smoke:packaged": "node scripts/electron-smoke.mjs \"release/win-unpacked/阿迪.exe\"",
     "electron:pack": "npm run electron:renderer && electron-builder --dir",
     "electron:build": "npm run electron:renderer && electron-builder --win nsis",
     "build": "vinext build",
@@ -69,7 +69,7 @@
   "type": "module",
   "build": {
     "appId": "local.thaumiel.modelingconsole",
-    "productName": "建模控制台",
+    "productName": "阿迪",
     "asar": true,
     "directories": {
       "output": "release"

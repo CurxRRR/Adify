@@ -28,6 +28,13 @@ type DesktopModel = {
   directory: string;
 };
 
+type DesktopLaunchResult = {
+  ok: boolean;
+  appId: 'rhino' | 'blender';
+  executable: string;
+  openedModel?: string;
+};
+
 interface Window {
   modelingDesktop?: {
     platform: string;
@@ -41,6 +48,10 @@ interface Window {
     getJobs: () => Promise<{ jobs: DesktopJob[] }>;
     getModels: () => Promise<{ directory: string; models: DesktopModel[] }>;
     readModel: (fileName: string) => Promise<ArrayBuffer>;
+    launchApp: (
+      appId: 'rhino' | 'blender',
+      modelFile?: string,
+    ) => Promise<DesktopLaunchResult>;
     minimizeWindow: () => void;
     toggleMaximizeWindow: () => void;
     closeWindow: () => void;

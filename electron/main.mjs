@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { access, readFile, readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -68,6 +69,82 @@ function resolveModelFile(fileName) {
   return path.join(modelDirectory, fileName);
 }
 
+async function firstExistingFile(candidates) {
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      await access(candidate);
+      return candidate;
+    } catch {
+      // Continue looking through known installation locations.
+    }
+  }
+  return null;
+}
+
+async function findBlenderExecutables() {
+  const root = path.join(
+    process.env.ProgramFiles || 'C:\\Program Files',
+    'Blender Foundation',
+  );
+  try {
+    const entries = await readdir(root, { withFileTypes: true });
+    return entries
+      .filter((entry) => entry.isDirectory())
+      .sort((left, right) =>
+        right.name.localeCompare(left.name, 'en', { numeric: true }),
+      )
+      .map((entry) => path.join(root, entry.name, 'blender.exe'));
+  } catch {
+    return [];
+  }
+}
+
+async function findModelingApplication(appId) {
+  const programFiles = process.env.ProgramFiles || 'C:\\Program Files';
+  if (appId === 'rhino') {
+    return firstExistingFile([
+      process.env.RHINO_EXE,
+      path.join(programFiles, 'Rhino 9', 'System', 'Rhino.exe'),
+      path.join(programFiles, 'Rhino 8', 'System', 'Rhino.exe'),
+      path.join(programFiles, 'Rhino 7', 'System', 'Rhino.exe'),
+      path.join(programFiles, 'Rhino 6', 'System', 'Rhino.exe'),
+    ]);
+  }
+  if (appId === 'blender') {
+    return firstExistingFile([
+      process.env.BLENDER_EXE,
+      ...(await findBlenderExecutables()),
+    ]);
+  }
+  throw new Error('Only Rhino and Blender can be launched');
+}
+
+async function launchModelingApplication(appId, modelFile) {
+  const executable = await findModelingApplication(appId);
+  if (!executable) {
+    throw new Error(
+      appId === 'rhino'
+        ? '未找到 Rhino，请在设置中配置 RHINO_EXE'
+        : '未找到 Blender，请在设置中配置 BLENDER_EXE',
+    );
+  }
+  const openedModel =
+    appId === 'rhino' && modelFile ? resolveModelFile(modelFile) : undefined;
+  await new Promise((resolve, reject) => {
+    const child = spawn(executable, openedModel ? [openedModel] : [], {
+      detached: true,
+      stdio: 'ignore',
+    });
+    child.once('error', reject);
+    child.once('spawn', () => {
+      child.unref();
+      resolve();
+    });
+  });
+  return { ok: true, appId, executable, openedModel };
+}
+
 if (smokeTest) {
   app.setPath(
     'userData',
@@ -94,6 +171,9 @@ ipcMain.handle('modeling:read-model', async (_event, fileName) => {
   const file = await readFile(resolveModelFile(fileName));
   return Uint8Array.from(file).buffer;
 });
+ipcMain.handle('modeling:launch-app', (_event, appId, modelFile) =>
+  launchModelingApplication(appId, modelFile),
+);
 
 function senderWindow(event) {
   return BrowserWindow.fromWebContents(event.sender);
@@ -115,7 +195,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 680,
     backgroundColor: '#070a0d',
-    title: '建模控制台',
+    title: '阿迪',
     frame: true,
     autoHideMenuBar: true,
     show: false,
@@ -165,7 +245,7 @@ function createWindow() {
         const lightThemeReady = Boolean(document.querySelector('main.theme-light'));
         findButton('英文')?.click();
         await wait(40);
-        const englishReady = document.body.textContent.includes('Modeling Console') && document.body.textContent.includes('Settings');
+        const englishReady = document.body.textContent.includes('Adify') && document.body.textContent.includes('Settings');
         const submit = findButton('Submit command');
         submit?.click();
         await wait(80);
