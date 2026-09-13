@@ -74,12 +74,14 @@ function createWindow() {
         const wait = (duration) => new Promise((resolve) => setTimeout(resolve, duration));
         const targetsReady = ['选择 Rhino', '选择 Blender', '选择 AutoCAD', '选择 SolidWorks'].every((label) => document.querySelector('[aria-label="' + label + '"]'));
       const promptReady = Boolean(document.querySelector('textarea[placeholder="描述你希望创建或修改的模型……"]'));
-        const viewModesReady = ['透视', '顶视', '爆炸'].every((label) => findButton(label));
+        const viewModesReady = ['透视', '顶视', '右视'].every((label) => document.querySelector('[aria-label="切换到' + label + '"]'));
         const indicatorReady = Boolean(document.querySelector('[aria-label="任务阶段指示灯"]'));
-        findButton('爆炸')?.click();
+        const modelRotationReady = Boolean(document.querySelector('[data-interactive-model]'));
+        const spatialTabsReady = ['01 对象', '02 构件', '03 空间'].every((label) => findButton(label));
+        document.querySelector('[aria-label="切换到顶视"]')?.click();
         await wait(40);
-        const explodedView = document.body.textContent.includes('VIEW / EXPLODED');
-        const submit = findButton('提交任务');
+        const cameraViewChanged = Boolean(document.querySelector('[data-camera-view="top"]'));
+        const submit = findButton('提交空间指令');
         submit?.click();
         await wait(80);
         const taskQueued = document.body.textContent.includes('已进入安全队列') || document.body.textContent.includes('正在验证建模指令');
@@ -92,7 +94,9 @@ function createWindow() {
           promptReady,
           viewModesReady,
           indicatorReady,
-          explodedView,
+          modelRotationReady,
+          spatialTabsReady,
+          cameraViewChanged,
           taskQueued,
         };
       })()`);

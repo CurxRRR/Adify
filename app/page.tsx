@@ -1,6 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
   Box,
   CircleDot,
@@ -9,13 +11,14 @@ import {
   Layers3,
   Play,
   ShieldCheck,
-  TerminalSquare,
   Triangle,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 
 const appCatalog = [
@@ -185,7 +188,7 @@ export default function Home() {
         </div>
       </header>
 
-      <div className="grid min-h-[calc(100vh-4rem)] grid-cols-1 xl:grid-cols-[250px_minmax(0,1fr)_300px]">
+      <div className="grid min-h-[calc(100vh-4rem)] grid-cols-1 xl:grid-cols-[230px_minmax(0,1fr)_340px]">
         <aside className="border-b border-white/10 bg-[#090c0f] p-5 xl:border-r xl:border-b-0">
           <div className="mb-5 flex items-center justify-between">
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">软件连接</p>
@@ -217,128 +220,277 @@ export default function Home() {
           </div>
       </aside>
 
-      <section className="flex min-w-0 flex-col p-5 lg:p-6">
-        <div className="min-h-[520px] flex-1">
+        <section className="min-w-0 p-4 xl:p-5">
           <ModelPreview taskStatus={taskStatus} />
-        </div>
-
-          <div className="mt-3 flex min-h-[104px] items-stretch border border-white/10 bg-[#0b1015] shadow-[inset_0_1px_0_rgb(255_255_255/0.03)]">
-            <div className="flex min-w-0 flex-1 flex-col">
-              <div className="flex h-8 items-center justify-between border-b border-white/[0.08] px-3">
-                <div className="flex items-center gap-2 font-mono text-[11px] text-slate-500"><Command className="size-3.5 text-[#d7a15d]" />建模指令</div>
-                <span className="truncate pl-4 font-mono text-[11px] text-slate-600">目标 / {selected.map((id) => apps.find((app) => app.id === id)?.name).join('、') || '尚未选择'}</span>
-              </div>
-              <Textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} className="min-h-0 flex-1 resize-none rounded-none border-0 bg-transparent px-3 py-2 text-sm leading-6 text-slate-200 shadow-none focus-visible:ring-0" placeholder="描述你希望创建或修改的模型……" />
-            </div>
-            <div className="flex w-44 shrink-0 flex-col justify-between border-l border-white/[0.08] p-3">
-              <span className="font-mono text-[10px] text-slate-600">UTF-8 / SAFE QUEUE</span>
-              <Button onClick={submit} disabled={running || !prompt.trim() || selected.length === 0} className="h-10 w-full rounded-none bg-[#d7a15d] text-[#090a0b] hover:bg-[#e7b974]"><Play className="size-4 fill-current" />{running ? '正在提交' : '提交任务'}</Button>
-            </div>
-          </div>
         </section>
 
-        <aside className="border-t border-white/10 bg-[#090c0f] p-5 xl:border-t-0 xl:border-l">
-          <div className="mb-5 flex items-center justify-between">
-            <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-slate-500"><TerminalSquare className="size-4" />运行记录</p>
-            <button onClick={() => setLogs([])} className="text-xs text-slate-600 hover:text-slate-300">清除</button>
-          </div>
-          <div className="space-y-4 font-mono text-xs leading-5">
-            {logs.map((entry, index) => <LogRow key={`${entry.time}-${index}`} {...entry} />)}
-          </div>
-          <div className="mt-8 border-t border-white/[0.08] pt-5">
-            <div className="mb-3 flex items-center justify-between text-xs">
-              <span className="text-slate-500">本次任务</span>
-              <span className="max-w-36 truncate font-mono text-slate-600">{jobId}</span>
-            </div>
-            <dl className="space-y-3 text-sm">
-              <DetailRow label="单位" value="毫米 (mm)" />
-              <DetailRow label="目标" value={`${selected.length} 个软件`} />
-              <DetailRow label="撤销点" value="自动创建" />
-              <DetailRow label="输出" value="STEP + 原生文件" />
-            </dl>
-          </div>
-        </aside>
+        <SpatialCommandPanel
+          prompt={prompt}
+          setPrompt={setPrompt}
+          running={running}
+          submit={submit}
+          targets={selected.map((id) => apps.find((app) => app.id === id)?.name).filter(Boolean).join('、') || '尚未选择'}
+          selectedCount={selected.length}
+          safeMode={safeMode}
+          jobId={jobId}
+          latestLog={logs.at(-1)?.text || '等待空间指令'}
+        />
       </div>
     </main>
   );
 }
 
+type CameraView = 'perspective' | 'top' | 'right';
+
 function ModelPreview({ taskStatus }: { taskStatus: TaskStatus }) {
-  const [view, setView] = useState<'perspective' | 'top' | 'exploded'>('perspective');
-  const running = taskStatus === 'running';
-  const views = [
-    { id: 'perspective' as const, label: '透视' },
-    { id: 'top' as const, label: '顶视' },
-    { id: 'exploded' as const, label: '爆炸' },
+  const [view, setView] = useState<CameraView>('perspective');
+  const views: { id: CameraView; label: string; detail: string }[] = [
+    { id: 'perspective', label: '透视', detail: '自由旋转' },
+    { id: 'top', label: '顶视', detail: 'XY 平面' },
+    { id: 'right', label: '右视', detail: 'YZ 平面' },
   ];
 
   return (
-    <div className="relative size-full min-h-[470px] overflow-hidden border border-white/10 bg-[#090d10]">
-      <div className="flex h-11 items-center justify-between border-b border-white/[0.08] px-4">
-        <div>
-          <p className="font-mono text-xs tracking-[0.16em] text-[#d7a15d]">MODEL PREVIEW</p>
-          <p className="mt-0.5 text-[11px] text-slate-600">安装盒体 / 参数预览</p>
-        </div>
-        <div className="flex border border-white/10">
-          {views.map((item) => (
-            <button key={item.id} onClick={() => setView(item.id)} className={`h-7 border-r border-white/10 px-3 text-xs last:border-r-0 ${view === item.id ? 'bg-[#d7a15d] text-[#090a0b]' : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'}`}>{item.label}</button>
-          ))}
+    <div className="relative min-h-[700px] size-full overflow-hidden bg-[#090d10]" data-camera-view={view}>
+      <div className="pointer-events-none absolute top-4 left-5 z-10">
+        <p className="font-mono text-xs tracking-[0.16em] text-[#d7a15d]">MODEL PREVIEW</p>
+        <p className="mt-1 text-xs text-slate-500">安装盒体 / 参数预览</p>
+      </div>
+
+      <div className="absolute inset-0 right-40">
+        <InteractiveModel cameraView={view} />
+      </div>
+
+      <div className="absolute inset-y-4 right-4 z-10 flex w-32 flex-col gap-2 border-l border-white/[0.08] pl-3" aria-label="模型观察角度">
+        <p className="mb-1 font-mono text-[10px] tracking-[0.14em] text-slate-600">CAMERA VIEWS</p>
+        {views.map((item) => (
+          <button
+            key={item.id}
+            onClick={() => setView(item.id)}
+            aria-label={`切换到${item.label}`}
+            className={`group relative h-28 overflow-hidden border text-left transition-colors ${view === item.id ? 'border-[#d7a15d] bg-[#d7a15d]/10' : 'border-white/10 bg-black/20 hover:border-white/25'}`}
+          >
+            <ViewThumbnail view={item.id} active={view === item.id} />
+            <span className="absolute inset-x-2 bottom-2 flex items-end justify-between">
+              <span className={view === item.id ? 'text-[#e6b875]' : 'text-slate-300'}>{item.label}</span>
+              <span className="font-mono text-[9px] text-slate-600">{item.detail}</span>
+            </span>
+          </button>
+        ))}
+        <div className="mt-auto border-t border-white/[0.08] pt-3 text-[11px] leading-5 text-slate-600">
+          <p>拖动 / 旋转</p>
+          <p>滚轮 / 缩放</p>
         </div>
       </div>
 
-      <svg viewBox="0 0 560 360" className="absolute inset-x-0 top-11 h-[calc(100%-2.75rem)] w-full" aria-label="100 × 60 × 20 毫米安装盒体工程预览">
-        <defs>
-          <pattern id="cad-grid" width="24" height="24" patternUnits="userSpaceOnUse">
-            <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#263039" strokeWidth="0.7" />
-          </pattern>
-          <filter id="amber-glow"><feGaussianBlur stdDeviation="2" result="blur" /><feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
-        </defs>
-        <rect width="560" height="360" fill="url(#cad-grid)" />
-        <path d="M24 30h38M24 30v38M536 30h-38M536 30v38M24 330h38M24 330v-38M536 330h-38M536 330v-38" fill="none" stroke="#52606b" strokeWidth="1" />
-
-        {view === 'top' ? (
-          <g>
-            <rect x="122" y="74" width="310" height="190" fill="#111820" stroke="#e8edf2" strokeWidth="1.4" />
-            <rect x="140" y="92" width="274" height="154" fill="none" stroke="#56636d" strokeDasharray="6 5" />
-            {[[153,105],[401,105],[153,233],[401,233]].map(([cx, cy]) => <g key={`${cx}-${cy}`}><circle cx={cx} cy={cy} r="13" fill="#090d10" stroke="#d7a15d" strokeWidth="2" /><circle cx={cx} cy={cy} r="4" fill="#d7a15d" /></g>)}
-            <line x1="122" y1="288" x2="432" y2="288" stroke="#d7a15d" /><path d="M122 282v12M432 282v12" stroke="#d7a15d" /><text x="277" y="307" textAnchor="middle" fill="#d7a15d" fontSize="12" fontFamily="monospace">100 mm</text>
-            <line x1="462" y1="74" x2="462" y2="264" stroke="#d7a15d" /><path d="M456 74h12M456 264h12" stroke="#d7a15d" /><text x="480" y="174" fill="#d7a15d" fontSize="12" fontFamily="monospace" transform="rotate(90 480 174)">60 mm</text>
-          </g>
-        ) : (
-          <g>
-            <g transform={view === 'exploded' ? 'translate(0 -34)' : undefined} className="transition-transform duration-500">
-              <polygon points="140,105 350,70 465,135 255,174" fill="#121a21" stroke="#e8edf2" strokeWidth="1.4" />
-              <polygon points="153,111 348,79 450,136 256,164" fill="none" stroke="#56636d" strokeDasharray="5 5" />
-              {[[196,112],[345,88],[253,148],[407,126]].map(([cx, cy]) => <g key={`${cx}-${cy}`}><ellipse cx={cx} cy={cy} rx="9" ry="5" fill="#090d10" stroke="#d7a15d" strokeWidth="1.8" /><circle cx={cx} cy={cy} r="2.5" fill="#d7a15d" /></g>)}
-            </g>
-            <polygon points="255,174 465,135 465,255 255,294" fill="#0d141a" stroke="#e8edf2" strokeWidth="1.4" />
-            <polygon points="140,105 255,174 255,294 140,225" fill="#0b1116" stroke="#c2cbd2" strokeWidth="1.2" />
-            <path d="M279 185l162-30v78l-162 30z" fill="none" stroke="#3f4b54" />
-            <path d="M153 129l80 48v90l-80-48z" fill="none" stroke="#3f4b54" />
-            {view === 'exploded' ? (
-              <g stroke="#ef6a48" fill="none" filter="url(#amber-glow)">
-                <path d="M196 78v-44M345 54V18M253 114V70M407 92V48" strokeDasharray="4 4" />
-                <path d="M188 30h16M337 14h16M245 66h16M399 44h16" strokeWidth="4" />
-              </g>
-            ) : null}
-            <line x1="140" y1="315" x2="465" y2="255" stroke="#d7a15d" /><path d="M140 309v12M465 249v12" stroke="#d7a15d" /><text x="307" y="308" textAnchor="middle" fill="#d7a15d" fontSize="12" fontFamily="monospace" transform="rotate(-10 307 308)">100 mm</text>
-            <line x1="486" y1="135" x2="486" y2="255" stroke="#d7a15d" /><path d="M480 135h12M480 255h12" stroke="#d7a15d" /><text x="505" y="196" fill="#d7a15d" fontSize="12" fontFamily="monospace" transform="rotate(90 505 196)">20 mm</text>
-          </g>
-        )}
-
-        <g fontFamily="monospace" fontSize="11">
-          <text x="28" y="98" fill="#66737d">OBJECT / BOX-01</text>
-          <text x="28" y="116" fill="#66737d">FEATURE / HOLE × 4</text>
-          <text x="28" y="134" fill="#66737d">FILLET / R3</text>
-          <text x="412" y="306" fill="#66737d">VIEW / {view.toUpperCase()}</text>
-          <text x="412" y="324" fill={taskStatus === 'error' ? '#fb7185' : running ? '#d7a15d' : '#4ade80'}>{taskStatus === 'error' ? 'CHECK FAILED' : running ? 'ANALYSING' : taskStatus === 'success' ? 'TASK STAGED' : 'GEOMETRY READY'}</text>
-        </g>
-      </svg>
-
-      {running ? <div className="model-scan pointer-events-none absolute inset-x-0 top-11 h-px bg-[#d7a15d] shadow-[0_0_14px_#d7a15d]" /> : null}
+      <div className="pointer-events-none absolute top-20 left-5 z-10 font-mono text-[11px] leading-5 text-slate-600">
+        <p>OBJECT / BOX-01</p>
+        <p>FEATURE / HOLE × 4</p>
+        <p>FILLET / R3</p>
+      </div>
+      <div className="pointer-events-none absolute right-44 bottom-5 z-10 text-right font-mono text-[10px] leading-5 text-slate-600">
+        <p>100 × 60 × 20 mm</p>
+        <p className={taskStatus === 'error' ? 'text-rose-400' : taskStatus === 'running' ? 'text-[#d7a15d]' : 'text-emerald-400'}>
+          {taskStatus === 'error' ? 'CHECK FAILED' : taskStatus === 'running' ? 'ANALYSING' : taskStatus === 'success' ? 'TASK STAGED' : 'GEOMETRY READY'}
+        </p>
+      </div>
+      {taskStatus === 'running' ? <div className="model-scan pointer-events-none absolute inset-x-0 top-0 h-px bg-[#d7a15d] shadow-[0_0_14px_#d7a15d]" /> : null}
       <StatusLights status={taskStatus} />
     </div>
   );
+}
+
+function InteractiveModel({ cameraView }: { cameraView: CameraView }) {
+  const mountRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef({ active: false, x: 0, y: 0 });
+  const [rotation, setRotation] = useState({ x: 0, y: 0 });
+  const [zoom, setZoom] = useState(1);
+
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    } catch {
+      return;
+    }
+
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setClearColor(0x090d10, 1);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.domElement.className = 'absolute inset-0 z-[1]';
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x090d10, 0.025);
+    const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
+    const cameraPositions: Record<CameraView, [number, number, number]> = {
+      perspective: [11, 8, 13],
+      top: [0.01, 19, 0.01],
+      right: [18, 2.5, 0.01],
+    };
+    camera.position.set(...cameraPositions[cameraView]);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 0, 0);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.enablePan = false;
+    controls.minDistance = 9;
+    controls.maxDistance = 30;
+    controls.update();
+
+    scene.add(new THREE.HemisphereLight(0xc7d7e6, 0x182028, 2.2));
+    const keyLight = new THREE.DirectionalLight(0xffe2bb, 3.3);
+    keyLight.position.set(6, 10, 8);
+    scene.add(keyLight);
+    const rimLight = new THREE.DirectionalLight(0x6ba6c9, 1.8);
+    rimLight.position.set(-8, 4, -7);
+    scene.add(rimLight);
+
+    const assembly = new THREE.Group();
+    const bodyGeometry = new THREE.BoxGeometry(10, 2.4, 6);
+    const bodyMaterial = new THREE.MeshStandardMaterial({ color: 0x111a21, metalness: 0.42, roughness: 0.54 });
+    const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
+    assembly.add(body);
+    assembly.add(new THREE.LineSegments(new THREE.EdgesGeometry(bodyGeometry), new THREE.LineBasicMaterial({ color: 0xc8d2d9 })));
+
+    const insetGeometry = new THREE.BoxGeometry(7.8, 1.25, 0.035);
+    const insetMaterial = new THREE.MeshBasicMaterial({ color: 0x0b1116, transparent: true, opacity: 0.55 });
+    const frontInset = new THREE.Mesh(insetGeometry, insetMaterial);
+    frontInset.position.set(0, -0.05, 3.025);
+    assembly.add(frontInset);
+    const frontEdges = new THREE.LineSegments(new THREE.EdgesGeometry(insetGeometry), new THREE.LineBasicMaterial({ color: 0x52616c }));
+    frontEdges.position.copy(frontInset.position);
+    assembly.add(frontEdges);
+
+    const topGeometry = new THREE.BoxGeometry(9.7, 0.12, 5.7);
+    const top = new THREE.Mesh(topGeometry, new THREE.MeshStandardMaterial({ color: 0x17222b, metalness: 0.34, roughness: 0.46 }));
+    top.position.y = 1.26;
+    assembly.add(top);
+    const topEdges = new THREE.LineSegments(new THREE.EdgesGeometry(topGeometry), new THREE.LineBasicMaterial({ color: 0x71808b }));
+    topEdges.position.copy(top.position);
+    assembly.add(topEdges);
+
+    const holeMaterial = new THREE.MeshStandardMaterial({ color: 0xd7a15d, emissive: 0x3b210c, metalness: 0.65, roughness: 0.35 });
+    const holeGeometry = new THREE.TorusGeometry(0.38, 0.09, 12, 36);
+    const boreGeometry = new THREE.CylinderGeometry(0.27, 0.27, 0.15, 28);
+    const boreMaterial = new THREE.MeshBasicMaterial({ color: 0x050708 });
+    [[-3.75, -1.8], [3.75, -1.8], [-3.75, 1.8], [3.75, 1.8]].forEach(([x, z]) => {
+      const ring = new THREE.Mesh(holeGeometry, holeMaterial);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(x, 1.39, z);
+      assembly.add(ring);
+      const bore = new THREE.Mesh(boreGeometry, boreMaterial);
+      bore.position.set(x, 1.36, z);
+      assembly.add(bore);
+    });
+    assembly.rotation.y = -0.12;
+    scene.add(assembly);
+
+    const grid = new THREE.GridHelper(28, 28, 0x33424e, 0x182128);
+    grid.position.y = -1.25;
+    scene.add(grid);
+    const axes = new THREE.AxesHelper(2.2);
+    axes.position.set(-6.2, -1.22, 4.2);
+    scene.add(axes);
+
+    const resize = () => {
+      const width = Math.max(container.clientWidth, 1);
+      const height = Math.max(container.clientHeight, 1);
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      renderer.setSize(width, height, false);
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(container);
+    resize();
+
+    let frame = 0;
+    const animate = () => {
+      controls.update();
+      renderer.render(scene, camera);
+      frame = window.requestAnimationFrame(animate);
+    };
+    animate();
+
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer.disconnect();
+      controls.dispose();
+      scene.traverse((object) => {
+        if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments) {
+          object.geometry.dispose();
+          const materials = Array.isArray(object.material) ? object.material : [object.material];
+          materials.forEach((material) => material.dispose());
+        }
+      });
+      renderer.dispose();
+      renderer.domElement.remove();
+    };
+  }, [cameraView]);
+
+  const baseRotation = cameraView === 'top' ? { x: -88, y: 0 } : cameraView === 'right' ? { x: -4, y: 88 } : { x: -22, y: -32 };
+
+  return (
+    <div
+      ref={mountRef}
+      data-interactive-model
+      className="relative size-full cursor-grab touch-none overflow-hidden active:cursor-grabbing"
+      aria-label="可旋转的三维安装盒体，拖动旋转，滚轮缩放"
+      onPointerDown={(event) => {
+        if ((event.target as HTMLElement).tagName === 'CANVAS') return;
+        dragRef.current = { active: true, x: event.clientX, y: event.clientY };
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={(event) => {
+        if (!dragRef.current.active) return;
+        const deltaX = event.clientX - dragRef.current.x;
+        const deltaY = event.clientY - dragRef.current.y;
+        dragRef.current = { active: true, x: event.clientX, y: event.clientY };
+        setRotation((current) => ({ x: current.x - deltaY * 0.35, y: current.y + deltaX * 0.35 }));
+      }}
+      onPointerUp={(event) => {
+        dragRef.current.active = false;
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }}
+      onPointerCancel={() => { dragRef.current.active = false; }}
+      onWheel={(event) => {
+        if ((event.target as HTMLElement).tagName === 'CANVAS') return;
+        event.preventDefault();
+        setZoom((current) => Math.min(1.55, Math.max(0.62, current - event.deltaY * 0.001)));
+      }}
+    >
+      <div className="absolute inset-0 bg-[linear-gradient(rgba(38,48,57,0.38)_1px,transparent_1px),linear-gradient(90deg,rgba(38,48,57,0.38)_1px,transparent_1px)] bg-[size:32px_32px]">
+        <div
+          className="model-css-object absolute top-1/2 left-1/2 h-20 w-[280px]"
+          style={{ transform: `translate3d(-50%,-50%,0) rotateX(${baseRotation.x + rotation.x}deg) rotateY(${baseRotation.y + rotation.y}deg) scale(${zoom})` }}
+        >
+          <div className="model-css-face model-css-front"><span className="model-css-inset" /></div>
+          <div className="model-css-face model-css-back" />
+          <div className="model-css-face model-css-left" />
+          <div className="model-css-face model-css-right" />
+          <div className="model-css-face model-css-top">
+            {['left-5 top-5', 'right-5 top-5', 'left-5 bottom-5', 'right-5 bottom-5'].map((position) => <span key={position} className={`absolute size-4 rounded-full border-2 border-[#d7a15d] bg-[#060809] ${position}`} />)}
+          </div>
+          <div className="model-css-face model-css-bottom" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ViewThumbnail({ view, active }: { view: CameraView; active: boolean }) {
+  const stroke = active ? '#d7a15d' : '#75838e';
+  if (view === 'top') {
+    return <svg viewBox="0 0 120 72" className="size-full pb-6"><rect x="25" y="12" width="70" height="42" fill="none" stroke={stroke} /><circle cx="34" cy="21" r="3" fill="none" stroke={stroke} /><circle cx="86" cy="21" r="3" fill="none" stroke={stroke} /><circle cx="34" cy="45" r="3" fill="none" stroke={stroke} /><circle cx="86" cy="45" r="3" fill="none" stroke={stroke} /></svg>;
+  }
+  if (view === 'right') {
+    return <svg viewBox="0 0 120 72" className="size-full pb-6"><rect x="27" y="23" width="66" height="26" fill="none" stroke={stroke} /><path d="M27 19h66M31 16v6M89 16v6" fill="none" stroke={stroke} /></svg>;
+  }
+  return <svg viewBox="0 0 120 72" className="size-full pb-6"><path d="M25 26l49-10 24 14-49 11zM25 26v22l24 13V41M49 41l49-11v22L49 61" fill="none" stroke={stroke} /></svg>;
 }
 
 function StatusLights({ status }: { status: TaskStatus }) {
@@ -361,12 +513,12 @@ function StatusLights({ status }: { status: TaskStatus }) {
   };
 
   return (
-    <div className="absolute right-4 bottom-4 flex border border-white/10 bg-[#080b0e]/94 shadow-xl backdrop-blur-sm" aria-label="任务阶段指示灯">
+    <div className="absolute bottom-4 left-4 z-10 flex border border-white/10 bg-[#080b0e]/94 shadow-xl backdrop-blur-sm" aria-label="任务阶段指示灯">
       {steps.map((step, index) => {
         const state = stateFor(index);
         const lampClass = state.tone === 'done' ? 'bg-emerald-400 shadow-[0_0_10px_#34d399]' : state.tone === 'active' ? 'animate-pulse bg-[#d7a15d] shadow-[0_0_12px_#d7a15d]' : state.tone === 'error' ? 'bg-rose-400 shadow-[0_0_10px_#fb7185]' : 'bg-slate-700';
         return (
-          <div key={step.number} className="flex min-w-[136px] items-center gap-2.5 border-r border-white/[0.08] px-3 py-2.5 last:border-r-0">
+          <div key={step.number} className="flex min-w-[118px] items-center gap-2.5 border-r border-white/[0.08] px-3 py-2.5 last:border-r-0">
             <span className={`size-2.5 shrink-0 rounded-full ${lampClass}`} />
             <span className="min-w-0">
               <span className="block font-mono text-[10px] tracking-[0.14em] text-slate-600">{step.number} / {state.label}</span>
@@ -379,15 +531,121 @@ function StatusLights({ status }: { status: TaskStatus }) {
   );
 }
 
-function LogRow({ time, text, tone }: LogEntry) {
+type SpatialCommandPanelProps = {
+  prompt: string;
+  setPrompt: (value: string | ((current: string) => string)) => void;
+  running: boolean;
+  submit: () => void;
+  targets: string;
+  selectedCount: number;
+  safeMode: boolean;
+  jobId: string;
+  latestLog: string;
+};
+
+function SpatialCommandPanel({ prompt, setPrompt, running, submit, targets, selectedCount, safeMode, jobId, latestLog }: SpatialCommandPanelProps) {
+  const [parameters, setParameters] = useState({ length: '100', width: '60', height: '20', holes: '4', diameter: '8', fillet: '3' });
+  const relations = [
+    '将盒体放在基准面的上方 20 mm。',
+    '让四个孔的中心与顶面四角对齐。',
+    '沿 X 轴等距阵列 4 个孔。',
+    '保持盒体与装配中心线同轴。',
+    '将盖板贴合在盒体顶面。',
+  ];
+
+  const insertText = (text: string) => {
+    setPrompt((current) => current.trim() ? `${current.trim()}\n${text}` : text);
+  };
+
+  const writeParameters = () => {
+    insertText(`构件尺寸为 ${parameters.length} × ${parameters.width} × ${parameters.height} mm；设置 ${parameters.holes} 个直径 ${parameters.diameter} mm 的通孔，外边倒圆 ${parameters.fillet} mm。`);
+  };
+
   return (
-    <div className="grid grid-cols-[58px_1fr] gap-2 border-l border-white/10 pl-3">
-      <span className="text-slate-700">{time}</span>
-      <span className={{ good: 'text-emerald-400', warn: 'text-orange-400', active: 'text-[#d7a15d]' }[tone]}>{text}</span>
-    </div>
+    <aside className="flex min-h-[700px] min-w-0 flex-col border-t border-white/10 bg-[#090c0f] xl:border-t-0 xl:border-l" aria-label="空间指令界面">
+      <div className="border-b border-white/[0.08] px-4 py-4">
+        <p className="font-mono text-xs tracking-[0.16em] text-[#d7a15d]">SPACE COMMAND</p>
+        <div className="mt-1 flex items-center justify-between gap-3 text-xs text-slate-500">
+          <span>用空间关系描述模型修改</span>
+          <span className={`size-1.5 rounded-full ${safeMode ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+        </div>
+      </div>
+
+      <Tabs defaultValue="space" className="min-h-0 flex-1 gap-0">
+        <TabsList variant="line" className="grid h-12 w-full grid-cols-3 gap-0 border-b border-white/[0.08] p-0">
+          <TabsTrigger value="object" className="h-12 rounded-none px-1 text-xs data-active:text-[#d7a15d]">01 对象</TabsTrigger>
+          <TabsTrigger value="parameters" className="h-12 rounded-none px-1 text-xs data-active:text-[#d7a15d]">02 构件</TabsTrigger>
+          <TabsTrigger value="space" className="h-12 rounded-none px-1 text-xs data-active:text-[#d7a15d]">03 空间</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="object" className="m-0 min-h-0 p-4">
+          <div className="grid h-full min-h-56 place-items-center border border-dashed border-white/[0.08] bg-black/10">
+            <div className="text-center">
+              <p className="font-mono text-[10px] tracking-[0.16em] text-slate-700">EMPTY SLOT / 01</p>
+              <p className="mt-2 text-xs text-slate-600">等待从模型中选择对象</p>
+            </div>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="parameters" className="m-0 min-h-0 overflow-y-auto p-4">
+          <p className="mb-4 text-xs leading-5 text-slate-500">定义构件本身的尺寸和特征，再写入空间指令。</p>
+          <div className="grid grid-cols-2 gap-3">
+            <ParameterField label="长度 / mm" value={parameters.length} onChange={(value) => setParameters((current) => ({ ...current, length: value }))} />
+            <ParameterField label="宽度 / mm" value={parameters.width} onChange={(value) => setParameters((current) => ({ ...current, width: value }))} />
+            <ParameterField label="高度 / mm" value={parameters.height} onChange={(value) => setParameters((current) => ({ ...current, height: value }))} />
+            <ParameterField label="孔数量" value={parameters.holes} onChange={(value) => setParameters((current) => ({ ...current, holes: value }))} />
+            <ParameterField label="孔径 / mm" value={parameters.diameter} onChange={(value) => setParameters((current) => ({ ...current, diameter: value }))} />
+            <ParameterField label="倒圆 / mm" value={parameters.fillet} onChange={(value) => setParameters((current) => ({ ...current, fillet: value }))} />
+          </div>
+          <Button variant="outline" onClick={writeParameters} className="mt-4 h-9 w-full rounded-none border-[#d7a15d]/30 bg-[#d7a15d]/5 text-xs text-[#d7a15d] hover:bg-[#d7a15d]/10 hover:text-[#e6b875]">写入空间指令</Button>
+        </TabsContent>
+
+        <TabsContent value="space" className="m-0 min-h-0 overflow-y-auto p-4">
+          <p className="mb-3 text-xs leading-5 text-slate-500">选择关系短语，组合“对象 + 方位 + 参照 + 数值”。</p>
+          <div className="space-y-2">
+            {relations.map((relation) => (
+              <button key={relation} onClick={() => insertText(relation)} className="w-full border border-white/[0.08] bg-white/[0.02] px-3 py-2.5 text-left text-sm leading-5 text-slate-300 transition-colors hover:border-[#d7a15d]/35 hover:bg-[#d7a15d]/5 hover:text-white">
+                {relation}
+              </button>
+            ))}
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-px bg-white/[0.08] font-mono text-[10px]">
+            <span className="bg-[#090c0f] p-2 text-slate-600">参照 / 基准面</span>
+            <span className="bg-[#090c0f] p-2 text-slate-600">坐标 / 世界坐标</span>
+            <span className="bg-[#090c0f] p-2 text-slate-600">方向 / +Z</span>
+            <span className="bg-[#090c0f] p-2 text-slate-600">约束 / 保持关联</span>
+          </div>
+        </TabsContent>
+      </Tabs>
+
+      <div className="border-t border-white/[0.08]">
+        <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] px-4 py-2 font-mono text-[10px] text-slate-600">
+          <span className="flex min-w-0 items-center gap-2"><Command className="size-3.5 shrink-0 text-[#d7a15d]" /><span className="truncate">目标 / {targets}</span></span>
+          <span>UTF-8</span>
+        </div>
+        <Textarea
+          value={prompt}
+          onChange={(event) => setPrompt(event.target.value)}
+          className="min-h-40 resize-none rounded-none border-0 bg-transparent px-4 py-3 text-sm leading-6 text-slate-200 shadow-none focus-visible:ring-0"
+          placeholder="描述你希望创建或修改的模型……"
+        />
+        <div className="border-t border-white/[0.08] p-3">
+          <div className="mb-3 flex items-center justify-between gap-3 font-mono text-[10px] text-slate-600">
+            <span className="truncate">{latestLog}</span>
+            <span className="shrink-0">{jobId}</span>
+          </div>
+          <Button onClick={submit} disabled={running || !prompt.trim() || selectedCount === 0} className="h-11 w-full rounded-none bg-[#d7a15d] text-[#090a0b] hover:bg-[#e7b974]"><Play className="size-4 fill-current" />{running ? '正在解析空间关系' : '提交空间指令'}</Button>
+        </div>
+      </div>
+    </aside>
   );
 }
 
-function DetailRow({ label, value }: { label: string; value: string }) {
-  return <div className="flex items-center justify-between gap-4"><dt className="text-slate-500">{label}</dt><dd className="text-right text-slate-300">{value}</dd></div>;
+function ParameterField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <label className="space-y-1.5 text-xs text-slate-500">
+      <span>{label}</span>
+      <Input type="number" value={value} onChange={(event) => onChange(event.target.value)} className="h-9 rounded-none border-white/10 bg-black/20 font-mono text-slate-200 focus-visible:border-[#d7a15d]/60 focus-visible:ring-0" />
+    </label>
+  );
 }
