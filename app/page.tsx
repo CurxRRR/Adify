@@ -859,12 +859,10 @@ function RhinoModelCanvas({
         ? {
             background: 0x000000,
             line: active ? 0xcef20d : 0xd8dedb,
-            secondary: 0x737d79,
           }
         : {
             background: 0xffffff,
             line: active ? 0x769700 : 0x354b48,
-            secondary: 0x6d817d,
           };
     renderer.setPixelRatio(
       Math.min(window.devicePixelRatio, interactive ? 2 : 1.4),
@@ -885,6 +883,7 @@ function RhinoModelCanvas({
       ? new OrbitControls(camera, renderer.domElement)
       : null;
     const localMaterials: THREE.Material[] = [];
+    const localGeometries: THREE.BufferGeometry[] = [];
     let frame = 0;
     let cancelled = false;
     let fittedDistance = 10;
@@ -944,30 +943,45 @@ function RhinoModelCanvas({
       .then((source) => {
         if (cancelled) return;
         const model = source.clone(true);
+        const meshes: THREE.Mesh[] = [];
         model.traverse((object) => {
           if (object instanceof THREE.Mesh) {
-            const material = new THREE.MeshBasicMaterial({
-              color: palette.line,
-              wireframe: true,
-              transparent: true,
-              opacity: interactive ? 0.92 : 0.96,
-            });
-            localMaterials.push(material);
-            object.material = material;
+            meshes.push(object);
           } else if (
             object instanceof THREE.Line ||
             object instanceof THREE.LineSegments
           ) {
-            const material = new THREE.LineBasicMaterial({
-              color: palette.secondary,
-              transparent: true,
-              opacity: 0.9,
-            });
-            localMaterials.push(material);
-            object.material = material;
+            object.visible = false;
           } else if (object instanceof THREE.Points) {
             object.visible = false;
           }
+        });
+
+        const depthMaterial = new THREE.MeshBasicMaterial({
+          color: palette.background,
+          colorWrite: false,
+          depthWrite: true,
+          polygonOffset: true,
+          polygonOffsetFactor: 1,
+          polygonOffsetUnits: 1,
+        });
+        const outlineMaterial = new THREE.LineBasicMaterial({
+          color: palette.line,
+          transparent: true,
+          opacity: interactive ? 0.94 : 0.98,
+        });
+        localMaterials.push(depthMaterial, outlineMaterial);
+
+        meshes.forEach((mesh) => {
+          mesh.material = depthMaterial;
+          const outlineGeometry = new THREE.EdgesGeometry(mesh.geometry, 32);
+          const outline = new THREE.LineSegments(
+            outlineGeometry,
+            outlineMaterial,
+          );
+          outline.renderOrder = 1;
+          localGeometries.push(outlineGeometry);
+          mesh.add(outline);
         });
         scene.add(model);
         fitCamera(model);
@@ -1004,6 +1018,7 @@ function RhinoModelCanvas({
       observer.disconnect();
       controls?.dispose();
       localMaterials.forEach((material) => material.dispose());
+      localGeometries.forEach((geometry) => geometry.dispose());
       renderer.dispose();
       renderer.domElement.remove();
     };
