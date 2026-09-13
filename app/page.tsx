@@ -516,12 +516,12 @@ function ModelPreview({
                 className={`group relative min-h-32 flex-1 overflow-hidden border-b border-[var(--line)] text-left transition-colors ${active ? 'bg-[var(--signal-soft)] shadow-[inset_3px_0_0_var(--signal)]' : 'bg-[var(--panel)] hover:bg-[var(--raised)]'}`}
               >
                 <ViewThumbnail view={item.direction} active={active} theme={theme} />
-                <span className="absolute top-2 left-2 flex max-w-[calc(100%-1rem)] items-center gap-1.5 bg-[var(--raised)] px-1.5 py-1 text-[9px] text-[var(--soft-text)]">
-                  <span className="font-mono">{String(index + 1).padStart(2, '0')}</span>
-                  <span className={`truncate text-[10px] ${active ? 'text-[var(--text)]' : 'text-[var(--muted-text)]'}`}>{name}</span>
+                <span className="absolute top-2 left-2 z-10 flex max-w-[calc(100%-1rem)] items-center gap-1.5 border border-[var(--signal)] bg-[var(--signal)] px-2 py-1 text-[var(--primary-foreground)] shadow-sm">
+                  <span className="font-mono text-[9px] opacity-70">{String(index + 1).padStart(2, '0')}</span>
+                  <span className="truncate text-[11px] font-medium">{name}</span>
                 </span>
                 {!item.useDirectionName ? (
-                  <span className="absolute right-2 bottom-2 font-mono text-[8px] text-[var(--soft-text)]">{directionNames[item.direction]}</span>
+                  <span className="absolute right-2 bottom-2 z-10 border border-[var(--line)] bg-[var(--panel)] px-1.5 py-1 font-mono text-[9px] text-[var(--text)]">{directionNames[item.direction]}</span>
                 ) : null}
               </button>
             );
