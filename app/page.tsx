@@ -520,7 +520,7 @@ function ModelPreview({
               >
                 <ViewThumbnail view={item.direction} active={active} theme={theme} />
                 <span className="absolute top-0 left-0 z-10 flex max-w-full items-center gap-1 border-r border-b border-[var(--signal)] bg-[var(--signal)] px-[2px] py-[1px] text-[var(--primary-foreground)]">
-                  <span className="font-mono text-[9px] opacity-70">{viewNumber(index)}</span>
+                  <span className="text-[11px] font-medium">{viewNumber(index)}</span>
                   <span className="truncate text-[11px] font-medium">{name}</span>
                 </span>
                 {!item.useDirectionName ? (
