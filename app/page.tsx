@@ -8,7 +8,6 @@ import {
   Cuboid,
   Layers3,
   Play,
-  RotateCcw,
   ShieldCheck,
   TerminalSquare,
   Triangle,
@@ -216,23 +215,12 @@ export default function Home() {
             </div>
             <p className="mt-2 text-xs leading-5 text-slate-500">执行前检查脚本，并阻止文件、网络和系统级危险操作。</p>
           </div>
-        </aside>
+      </aside>
 
-        <section className="flex min-w-0 flex-col p-5 lg:p-6">
-          <div className="mb-4 flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-4">
-            <div>
-              <p className="mb-1 font-mono text-xs tracking-[0.18em] text-[#d7a15d]">MODEL COMMAND / 01</p>
-              <h2 className="text-2xl font-semibold tracking-tight">告诉软件要建什么</h2>
-            </div>
-            <div className="flex items-center gap-5 font-mono text-[11px] text-slate-600">
-              <span>UNIT / mm</span><span>SAFE / {safeMode ? 'ON' : 'OFF'}</span><span>TARGET / {selected.length}</span>
-              <Button variant="outline" className="h-8 rounded-none border-white/10 bg-transparent text-slate-400 hover:bg-white/5 hover:text-white" onClick={() => setPrompt('')}><RotateCcw className="size-3.5" />清空</Button>
-            </div>
-          </div>
-
-          <div className="min-h-[470px] flex-1">
-            <ModelPreview taskStatus={taskStatus} />
-          </div>
+      <section className="flex min-w-0 flex-col p-5 lg:p-6">
+        <div className="min-h-[520px] flex-1">
+          <ModelPreview taskStatus={taskStatus} />
+        </div>
 
           <div className="mt-3 flex min-h-[104px] items-stretch border border-white/10 bg-[#0b1015] shadow-[inset_0_1px_0_rgb(255_255_255/0.03)]">
             <div className="flex min-w-0 flex-1 flex-col">

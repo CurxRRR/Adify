@@ -73,7 +73,7 @@ function createWindow() {
         const findButton = (label) => [...document.querySelectorAll('button')].find((button) => button.textContent?.trim() === label);
         const wait = (duration) => new Promise((resolve) => setTimeout(resolve, duration));
         const targetsReady = ['选择 Rhino', '选择 Blender', '选择 AutoCAD', '选择 SolidWorks'].every((label) => document.querySelector('[aria-label="' + label + '"]'));
-        const promptReady = Boolean(document.querySelector('textarea')) && document.body.textContent.includes('告诉软件要建什么');
+      const promptReady = Boolean(document.querySelector('textarea[placeholder="描述你希望创建或修改的模型……"]'));
         const viewModesReady = ['透视', '顶视', '爆炸'].every((label) => findButton(label));
         const indicatorReady = Boolean(document.querySelector('[aria-label="任务阶段指示灯"]'));
         findButton('爆炸')?.click();
