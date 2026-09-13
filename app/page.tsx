@@ -490,14 +490,28 @@ function InteractiveModel({ cameraView, theme }: { cameraView: CameraView; theme
 }
 
 function ViewThumbnail({ view, active }: { view: CameraView; active: boolean }) {
-  const stroke = active ? 'var(--signal)' : 'var(--muted-text)';
-  if (view === 'top') {
-    return <svg viewBox="0 0 120 72" className="size-full pb-6"><rect x="25" y="12" width="70" height="42" fill="none" stroke={stroke} /><circle cx="34" cy="21" r="3" fill="none" stroke={stroke} /><circle cx="86" cy="21" r="3" fill="none" stroke={stroke} /><circle cx="34" cy="45" r="3" fill="none" stroke={stroke} /><circle cx="86" cy="45" r="3" fill="none" stroke={stroke} /></svg>;
-  }
-  if (view === 'right') {
-    return <svg viewBox="0 0 120 72" className="size-full pb-6"><rect x="27" y="23" width="66" height="26" fill="none" stroke={stroke} /><path d="M27 19h66M31 16v6M89 16v6" fill="none" stroke={stroke} /></svg>;
-  }
-  return <svg viewBox="0 0 120 72" className="size-full pb-6"><path d="M25 26l49-10 24 14-49 11zM25 26v22l24 13V41M49 41l49-11v22L49 61" fill="none" stroke={stroke} /></svg>;
+  const rotation = view === 'top' ? { x: -88, y: 0, scale: 0.23 } : view === 'right' ? { x: -4, y: 88, scale: 0.25 } : { x: -22, y: -32, scale: 0.24 };
+
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-0 h-[68px] overflow-hidden" aria-hidden="true">
+      <div className="model-grid absolute inset-0 opacity-50" />
+      <div
+        className="camera-model model-css-object absolute top-[45%] left-1/2 h-20 w-[280px]"
+        style={{ transform: `translate3d(-50%,-50%,0) rotateX(${rotation.x}deg) rotateY(${rotation.y}deg) scale(${rotation.scale})` }}
+      >
+        <div className="model-css-face model-css-front"><span className="model-css-inset" /></div>
+        <div className="model-css-face model-css-back" />
+        <div className="model-css-face model-css-left" />
+        <div className="model-css-face model-css-right" />
+        <div className="model-css-face model-css-top">
+          {['left-5 top-5', 'right-5 top-5', 'left-5 bottom-5', 'right-5 bottom-5'].map((position) => (
+            <span key={position} className={`absolute size-4 rounded-full border-2 ${active ? 'border-[var(--signal)]' : 'border-[var(--model-line)]'} bg-[var(--workspace)] ${position}`} />
+          ))}
+        </div>
+        <div className="model-css-face model-css-bottom" />
+      </div>
+    </div>
+  );
 }
 
 function StatusLights({ status }: { status: TaskStatus }) {

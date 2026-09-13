@@ -176,6 +176,11 @@ body::before {
   background: transparent;
 }
 
+.camera-model .model-css-face,
+.camera-model .model-css-inset {
+  border-width: 3px;
+}
+
 .model-grid {
   background-image: linear-gradient(var(--model-grid) 1px, transparent 1px), linear-gradient(90deg, var(--model-grid) 1px, transparent 1px);
   background-size: 32px 32px;

@@ -75,6 +75,7 @@ function createWindow() {
         const targetsReady = ['选择 Rhino', '选择 Blender', '选择 AutoCAD', '选择 SolidWorks'].every((label) => document.querySelector('[aria-label="' + label + '"]'));
       const promptReady = Boolean(document.querySelector('textarea[placeholder="描述你希望创建或修改的模型……"]'));
         const viewModesReady = ['透视', '顶视', '右视'].every((label) => document.querySelector('[aria-label="切换到' + label + '"]'));
+        const cameraModelsReady = document.querySelectorAll('.camera-model').length === 3;
         const indicatorReady = Boolean(document.querySelector('[aria-label="任务阶段指示灯"]'));
         const modelRotationReady = Boolean(document.querySelector('[data-interactive-model]'));
         const spatialTabsReady = ['01 对象', '02 构件', '03 空间'].every((label) => findButton(label));
@@ -98,6 +99,7 @@ function createWindow() {
           targetsReady,
           promptReady,
           viewModesReady,
+          cameraModelsReady,
           indicatorReady,
           modelRotationReady,
           spatialTabsReady,
