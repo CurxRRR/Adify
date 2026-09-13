@@ -378,12 +378,13 @@ export default function Home() {
   );
 }
 
-type CameraView = 'perspective' | 'top' | 'right' | 'left' | 'bottom';
+type CameraView = 'perspective' | 'top' | 'right' | 'left' | 'front' | 'bottom';
 type FixedCameraView = Exclude<CameraView, 'perspective'>;
 type CameraPreset = {
   id: string;
   direction: CameraView;
   name?: string;
+  useDirectionName?: boolean;
 };
 
 type ModelPreviewProps = {
@@ -408,9 +409,9 @@ function ModelPreview({
   language,
 }: ModelPreviewProps) {
   const [views, setViews] = useState<CameraPreset[]>([
-    { id: 'view-01', direction: 'perspective' },
-    { id: 'view-02', direction: 'top' },
-    { id: 'view-03', direction: 'right' },
+    { id: 'view-01', direction: 'left', useDirectionName: true },
+    { id: 'view-02', direction: 'top', useDirectionName: true },
+    { id: 'view-03', direction: 'front', useDirectionName: true },
   ]);
   const [activeViewId, setActiveViewId] = useState('view-01');
   const [creatingView, setCreatingView] = useState(false);
@@ -418,11 +419,11 @@ function ModelPreview({
   const [newViewDirection, setNewViewDirection] = useState<FixedCameraView>('right');
   const activeView = views.find((item) => item.id === activeViewId) ?? views[0]!;
   const directionNames: Record<CameraView, string> = language === 'zh'
-    ? { perspective: '透视', top: '顶视', right: '右视', left: '左视', bottom: '底视' }
-    : { perspective: 'Perspective', top: 'Top', right: 'Right', left: 'Left', bottom: 'Bottom' };
+    ? { perspective: '透视图', top: '顶视图', right: '右视图', left: '左视图', front: '正视图', bottom: '底视图' }
+    : { perspective: 'Perspective View', top: 'Top View', right: 'Right View', left: 'Left View', front: 'Front View', bottom: 'Bottom View' };
   const unnamed = language === 'zh' ? '暂无名' : 'Untitled';
   const displayViewName = (item: CameraPreset) =>
-    item.name?.trim() || unnamed;
+    item.useDirectionName ? directionNames[item.direction] : item.name?.trim() || unnamed;
   const addView = () => {
     const id = `view-${Date.now()}`;
     setViews((current) => [...current, { id, direction: newViewDirection, name: newViewName.trim() }]);
@@ -515,13 +516,13 @@ function ModelPreview({
                 className={`group relative min-h-32 flex-1 overflow-hidden border-b border-[var(--line)] text-left transition-colors ${active ? 'bg-[var(--signal-soft)] shadow-[inset_3px_0_0_var(--signal)]' : 'bg-[var(--panel)] hover:bg-[var(--raised)]'}`}
               >
                 <ViewThumbnail view={item.direction} active={active} theme={theme} />
-                <span className="absolute top-2 right-2 bg-[var(--raised)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--soft-text)]">
-                  {String(index + 1).padStart(2, '0')}
+                <span className="absolute top-2 left-2 flex max-w-[calc(100%-1rem)] items-center gap-1.5 bg-[var(--raised)] px-1.5 py-1 text-[9px] text-[var(--soft-text)]">
+                  <span className="font-mono">{String(index + 1).padStart(2, '0')}</span>
+                  <span className={`truncate text-[10px] ${active ? 'text-[var(--text)]' : 'text-[var(--muted-text)]'}`}>{name}</span>
                 </span>
-                <span className="absolute inset-x-2 bottom-2 flex items-end justify-between gap-2">
-                  <span className={`min-w-0 truncate text-xs ${active ? 'text-[var(--text)]' : 'text-[var(--muted-text)]'}`}>{name}</span>
-                  <span className="shrink-0 font-mono text-[8px] text-[var(--soft-text)]">{directionNames[item.direction]}</span>
-                </span>
+                {!item.useDirectionName ? (
+                  <span className="absolute right-2 bottom-2 font-mono text-[8px] text-[var(--soft-text)]">{directionNames[item.direction]}</span>
+                ) : null}
               </button>
             );
           })}
@@ -697,6 +698,7 @@ function RhinoModelCanvas({
       top: new THREE.Vector3(0.001, 1, 0.001),
       right: new THREE.Vector3(1, 0.16, 0.001),
       left: new THREE.Vector3(-1, 0.16, 0.001),
+      front: new THREE.Vector3(0.001, 0.12, 1),
       bottom: new THREE.Vector3(0.001, -1, 0.001),
     };
 
