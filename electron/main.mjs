@@ -81,7 +81,7 @@ function createWindow() {
         const cameraLabelsReady = ['壹', '贰', '叁'].every((label, index) => cameraButtons[index]?.textContent?.includes(label));
         const indicatorReady = Boolean(document.querySelector('[aria-label="任务阶段指示灯"]'));
         const modelRotationReady = Boolean(document.querySelector('[data-interactive-model]'));
-        const spatialTabsReady = ['01 对象', '02 构件', '03 空间'].every((label) => findButton(label));
+        const spatialTabsReady = ['01 模型', '02 构件', '03 空间'].every((label) => findButton(label));
         const settingsButton = document.querySelector('[aria-label="打开设置"]');
         const darkThemeReady = Boolean(document.querySelector('main.theme-dark'));
         cameraButtons[1]?.click();

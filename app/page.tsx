@@ -988,6 +988,17 @@ function SpatialCommandPanel({
   safeMode,
   language,
 }: SpatialCommandPanelProps) {
+  const [activeModelId, setActiveModelId] = useState('excavator');
+  const models = [
+    {
+      id: 'excavator',
+      name: language === 'zh' ? '工业挖掘机' : 'Industrial Excavator',
+      file: 'Excavator.3dm',
+      format: 'Rhino 3DM',
+      objectCount: 48,
+      layerCount: 6,
+    },
+  ];
   const [parameters, setParameters] = useState({
     boom: '12',
     arm: '-8',
@@ -1038,7 +1049,7 @@ function SpatialCommandPanel({
         <span className={`size-1.5 rounded-full ${safeMode ? 'bg-[var(--signal)]' : 'bg-[#c68a45]'}`} />
       </div>
 
-      <Tabs defaultValue="space" className="min-h-0 flex-1 gap-0">
+      <Tabs defaultValue="object" className="min-h-0 flex-1 gap-0">
         <TabsList
           variant="line"
           className="grid h-12 w-full grid-cols-3 gap-0 border-b border-[var(--line)] p-0"
@@ -1047,7 +1058,7 @@ function SpatialCommandPanel({
             value="object"
             className="h-12 rounded-none px-1 text-xs text-[var(--muted-text)] data-active:text-[var(--signal)]"
           >
-            {language === 'zh' ? '01 对象' : '01 Object'}
+            {language === 'zh' ? '01 模型' : '01 Models'}
           </TabsTrigger>
           <TabsTrigger
             value="parameters"
@@ -1063,17 +1074,43 @@ function SpatialCommandPanel({
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="object" className="m-0 min-h-0 p-4">
-          <div className="grid h-full min-h-56 place-items-center rounded-xl border border-dashed border-[var(--line)] bg-[var(--workspace)]">
-            <div className="text-center">
-              <p className="font-mono text-[10px] tracking-[0.16em] text-[var(--soft-text)]">
-                {language === 'zh' ? '未选择对象' : 'No Selection'}
-              </p>
-              <p className="mt-2 text-xs text-[var(--muted-text)]">
-                {language === 'zh' ? '请从模型中选择对象' : 'Select an object from the model'}
-              </p>
-            </div>
+        <TabsContent value="object" className="m-0 min-h-0 overflow-y-auto p-3">
+          <div className="border border-[var(--line)] bg-[var(--workspace)]">
+            {models.map((model) => {
+              const active = activeModelId === model.id;
+              return (
+                <button
+                  key={model.id}
+                  type="button"
+                  onClick={() => setActiveModelId(model.id)}
+                  aria-pressed={active}
+                  className={`flex w-full items-start gap-3 p-3 text-left transition-colors ${active ? 'bg-[var(--signal-soft)] shadow-[inset_3px_0_0_var(--signal)]' : 'hover:bg-[var(--raised)]'}`}
+                >
+                  <span className={`grid size-9 shrink-0 place-items-center border ${active ? 'border-[var(--signal)] text-[var(--signal)]' : 'border-[var(--line)] text-[var(--muted-text)]'}`}>
+                    <Cuboid className="size-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="truncate text-sm font-medium text-[var(--text)]">{model.name}</span>
+                      <span className="flex shrink-0 items-center gap-1 text-[10px] text-[var(--signal)]">
+                        <span className="size-1.5 rounded-full bg-[var(--signal)]" />
+                        {language === 'zh' ? '已载入' : 'Loaded'}
+                      </span>
+                    </span>
+                    <span className="mt-1 block truncate font-mono text-[10px] text-[var(--muted-text)]">{model.file}</span>
+                    <span className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[var(--soft-text)]">
+                      <span>{model.format}</span>
+                      <span>{language === 'zh' ? `${model.objectCount} 个对象` : `${model.objectCount} objects`}</span>
+                      <span>{language === 'zh' ? `${model.layerCount} 个图层` : `${model.layerCount} layers`}</span>
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
           </div>
+          <p className="mt-3 text-[10px] leading-5 text-[var(--soft-text)]">
+            {language === 'zh' ? '模型目录：public/models' : 'Model directory: public/models'}
+          </p>
         </TabsContent>
 
         <TabsContent
