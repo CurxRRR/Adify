@@ -384,7 +384,6 @@ type CameraPreset = {
   id: string;
   direction: CameraView;
   name?: string;
-  useDirectionName?: boolean;
 };
 
 type ModelPreviewProps = {
@@ -409,9 +408,9 @@ function ModelPreview({
   language,
 }: ModelPreviewProps) {
   const [views, setViews] = useState<CameraPreset[]>([
-    { id: 'view-01', direction: 'perspective', useDirectionName: true },
-    { id: 'view-02', direction: 'top', useDirectionName: true },
-    { id: 'view-03', direction: 'right', useDirectionName: true },
+    { id: 'view-01', direction: 'perspective' },
+    { id: 'view-02', direction: 'top' },
+    { id: 'view-03', direction: 'right' },
   ]);
   const [activeViewId, setActiveViewId] = useState('view-01');
   const [creatingView, setCreatingView] = useState(false);
@@ -423,7 +422,7 @@ function ModelPreview({
     : { perspective: 'Perspective', top: 'Top', right: 'Right', left: 'Left', bottom: 'Bottom' };
   const unnamed = language === 'zh' ? '暂无名' : 'Untitled';
   const displayViewName = (item: CameraPreset) =>
-    item.useDirectionName ? directionNames[item.direction] : item.name?.trim() || unnamed;
+    item.name?.trim() || unnamed;
   const addView = () => {
     const id = `view-${Date.now()}`;
     setViews((current) => [...current, { id, direction: newViewDirection, name: newViewName.trim() }]);
@@ -508,7 +507,11 @@ function ModelPreview({
               <button
                 key={item.id}
                 onClick={() => setActiveViewId(item.id)}
-                aria-label={language === 'zh' ? `切换到${name}` : `Switch to ${name}`}
+                aria-label={
+                  language === 'zh'
+                    ? `切换到视角 ${String(index + 1).padStart(2, '0')}，${name}，${directionNames[item.direction]}`
+                    : `Switch to view ${String(index + 1).padStart(2, '0')}, ${name}, ${directionNames[item.direction]}`
+                }
                 className={`group relative min-h-32 flex-1 overflow-hidden border-b border-[var(--line)] text-left transition-colors ${active ? 'bg-[var(--signal-soft)] shadow-[inset_3px_0_0_var(--signal)]' : 'bg-[var(--panel)] hover:bg-[var(--raised)]'}`}
               >
                 <ViewThumbnail view={item.direction} active={active} theme={theme} />
@@ -517,9 +520,7 @@ function ModelPreview({
                 </span>
                 <span className="absolute inset-x-2 bottom-2 flex items-end justify-between gap-2">
                   <span className={`min-w-0 truncate text-xs ${active ? 'text-[var(--text)]' : 'text-[var(--muted-text)]'}`}>{name}</span>
-                  {!item.useDirectionName ? (
-                    <span className="shrink-0 font-mono text-[8px] text-[var(--soft-text)]">{directionNames[item.direction]}</span>
-                  ) : null}
+                  <span className="shrink-0 font-mono text-[8px] text-[var(--soft-text)]">{directionNames[item.direction]}</span>
                 </span>
               </button>
             );
