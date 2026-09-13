@@ -516,7 +516,7 @@ function ModelPreview({
                 className={`group relative min-h-32 flex-1 overflow-hidden border-b border-[var(--line)] text-left transition-colors ${active ? 'bg-[var(--signal-soft)] shadow-[inset_3px_0_0_var(--signal)]' : 'bg-[var(--panel)] hover:bg-[var(--raised)]'}`}
               >
                 <ViewThumbnail view={item.direction} active={active} theme={theme} />
-                <span className="absolute top-2 left-2 z-10 flex max-w-[calc(100%-1rem)] items-center gap-1.5 border border-[var(--signal)] bg-[var(--signal)] px-2 py-1 text-[var(--primary-foreground)] shadow-sm">
+                <span className="absolute top-0 left-0 z-10 flex max-w-full items-center gap-1.5 border-r border-b border-[var(--signal)] bg-[var(--signal)] px-2 py-1 text-[var(--primary-foreground)]">
                   <span className="font-mono text-[9px] opacity-70">{String(index + 1).padStart(2, '0')}</span>
                   <span className="truncate text-[11px] font-medium">{name}</span>
                 </span>
