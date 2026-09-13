@@ -81,18 +81,24 @@ function createWindow() {
         const indicatorReady = Boolean(document.querySelector('[aria-label="任务阶段指示灯"]'));
         const modelRotationReady = Boolean(document.querySelector('[data-interactive-model]'));
         const spatialTabsReady = ['01 对象', '02 构件', '03 空间'].every((label) => findButton(label));
-        const themeToggle = document.querySelector('[aria-label="切换到浅色主题"]');
+        const settingsButton = document.querySelector('[aria-label="打开设置"]');
         const darkThemeReady = Boolean(document.querySelector('main.theme-dark'));
         document.querySelector('[aria-label="切换到顶视"]')?.click();
         await wait(40);
         const cameraViewChanged = Boolean(document.querySelector('[data-camera-view="top"]'));
-        themeToggle?.click();
+        settingsButton?.click();
+        await wait(40);
+        const settingsReady = Boolean(findButton('英文') && findButton('白色'));
+        findButton('白色')?.click();
         await wait(40);
         const lightThemeReady = Boolean(document.querySelector('main.theme-light'));
-        const submit = findButton('提交空间指令');
+        findButton('英文')?.click();
+        await wait(40);
+        const englishReady = document.body.textContent.includes('Modeling Console') && document.body.textContent.includes('Settings');
+        const submit = findButton('Submit command');
         submit?.click();
         await wait(80);
-        const taskQueued = document.body.textContent.includes('已进入安全队列') || document.body.textContent.includes('正在验证建模指令');
+        const taskQueued = document.body.textContent.includes('added to the safe queue') || document.body.textContent.includes('Validating model command');
         return {
           title: document.title,
           desktopApi: typeof window.modelingDesktop?.getStatus === 'function',
@@ -108,7 +114,9 @@ function createWindow() {
           modelRotationReady,
           spatialTabsReady,
           darkThemeReady,
+          settingsReady,
           lightThemeReady,
+          englishReady,
           cameraViewChanged,
           taskQueued,
         };

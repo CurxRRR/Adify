@@ -12,12 +12,12 @@ import {
   Layers3,
   Moon,
   Play,
+  Settings,
   ShieldCheck,
   Sun,
   Triangle,
   type LucideIcon,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -75,6 +75,7 @@ type ModelingJobInput = {
   safeMode: boolean;
 };
 type TaskStatus = 'idle' | 'running' | 'success' | 'error';
+type Language = 'zh' | 'en';
 type ModelContext = {
   registerTool: (
     tool: Record<string, unknown>,
@@ -86,6 +87,8 @@ const BRIDGE_URL = 'http://127.0.0.1:8765';
 
 export default function Home() {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [language, setLanguage] = useState<Language>('zh');
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [selected, setSelected] = useState<string[]>(['rhino', 'blender']);
   const [safeMode, setSafeMode] = useState(true);
   const [prompt, setPrompt] = useState(
@@ -123,7 +126,7 @@ export default function Home() {
         const response = await fetch(`${BRIDGE_URL}/api/status`, {
           cache: 'no-store',
         });
-        if (!response.ok) throw new Error('桥接服务返回异常');
+        if (!response.ok) throw new Error(language === 'zh' ? '桥接服务返回异常' : 'Bridge service error');
         result = (await response.json()) as { apps: AppStatus[] };
       }
       setStatuses(result.apps);
@@ -140,7 +143,7 @@ export default function Home() {
       );
       return [];
     }
-  }, []);
+  }, [language]);
 
   const createJob = useCallback(
     async (input: ModelingJobInput) => {
@@ -154,13 +157,13 @@ export default function Home() {
           body: JSON.stringify(input),
         });
         result = (await response.json()) as { id?: string; error?: string };
-        if (!response.ok) throw new Error(result.error || '任务提交失败');
+        if (!response.ok) throw new Error(result.error || (language === 'zh' ? '任务提交失败' : 'Task submission failed'));
       }
       setJobId(result.id || '未知任务');
-      addLog('good', `${result.id} 已进入安全队列`);
+      addLog('good', language === 'zh' ? `${result.id} 已进入安全队列` : `${result.id} added to the safe queue`);
       return result;
     },
-    [addLog],
+    [addLog, language],
   );
 
   useEffect(() => {
@@ -168,7 +171,9 @@ export default function Home() {
       void refreshStatus().then((result) => {
         addLog(
           result.length ? 'good' : 'warn',
-          result.length ? '本机桥接服务已连接' : '本机桥接服务未启动',
+          language === 'zh'
+            ? result.length ? '本机桥接服务已连接' : '本机桥接服务未启动'
+            : result.length ? 'Local bridge connected' : 'Local bridge not running',
         );
       });
     }, 0);
@@ -177,7 +182,7 @@ export default function Home() {
       window.clearTimeout(initial);
       window.clearInterval(interval);
     };
-  }, [addLog, refreshStatus]);
+  }, [addLog, language, refreshStatus]);
 
   useEffect(() => {
     const modelContext = (
@@ -244,13 +249,13 @@ export default function Home() {
     if (!prompt.trim() || selected.length === 0) return;
     setRunning(true);
     setTaskStatus('running');
-    addLog('active', '正在验证建模指令…');
+    addLog('active', language === 'zh' ? '正在验证建模指令…' : 'Validating model command…');
     try {
       await createJob({ prompt: prompt.trim(), targets: selected, safeMode });
       setTaskStatus('success');
     } catch (error) {
       setTaskStatus('error');
-      addLog('warn', error instanceof Error ? error.message : '任务提交失败');
+      addLog('warn', error instanceof Error ? error.message : language === 'zh' ? '任务提交失败' : 'Task submission failed');
     } finally {
       setRunning(false);
     }
@@ -260,65 +265,83 @@ export default function Home() {
     selected
       .map((id) => apps.find((app) => app.id === id)?.name)
       .filter(Boolean)
-      .join('、') || '尚未选择';
+      .join(language === 'zh' ? '、' : ', ') ||
+    (language === 'zh' ? '尚未选择' : 'None selected');
+
+  const changeLanguage = (nextLanguage: Language) => {
+    const chineseDefault = '将挖掘机动臂绕主铰接轴抬升 12°，保持斗杆和铲斗的连接关系。';
+    const englishDefault = 'Raise the excavator boom 12° around its main pivot while preserving the arm and bucket connections.';
+    setPrompt((current) =>
+      current === chineseDefault || current === englishDefault
+        ? nextLanguage === 'zh'
+          ? chineseDefault
+          : englishDefault
+        : current,
+    );
+    setLogs([
+      {
+        time: '--:--:--',
+        tone: 'active',
+        text: nextLanguage === 'zh' ? '等待空间指令' : 'Waiting for a spatial command',
+      },
+    ]);
+    setJobId(nextLanguage === 'zh' ? '尚未提交' : 'Not submitted');
+    setLanguage(nextLanguage);
+  };
 
   return (
     <main
-      className={`theme-${theme} min-h-screen bg-[var(--app-bg)] p-3 text-[var(--text)] transition-colors duration-300`}
+      className={`theme-${theme} min-h-screen bg-[var(--app-bg)] p-1.5 text-[var(--text)] transition-colors duration-300`}
     >
-      <header className="flex h-14 items-center justify-between rounded-xl border border-[var(--line)] bg-[var(--chrome)] px-5 shadow-[var(--shadow)] lg:px-6">
+      <header className="flex h-12 items-center justify-between rounded-lg border border-[var(--line)] bg-[var(--chrome)] px-4 shadow-[var(--shadow)]">
         <div className="flex items-center gap-3">
-          <div className="grid size-8 place-items-center rounded-lg bg-[var(--signal)] text-[var(--primary-foreground)]">
+          <div className="grid size-7 place-items-center rounded-md bg-[var(--signal)] text-[var(--primary-foreground)]">
             <Box className="size-4" />
           </div>
-          <div>
-            <h1 className="text-sm font-semibold tracking-wide">建模控制台</h1>
-            <p className="font-mono text-[10px] text-[var(--soft-text)]">
-              RESEARCH MODELING WORKSTATION
-            </p>
-          </div>
+          <h1 className="text-sm font-semibold tracking-wide">{language === 'zh' ? '建模控制台' : 'Modeling Console'}</h1>
         </div>
-        <div className="mx-8 hidden max-w-xl flex-1 items-center gap-6 font-mono text-[10px] tracking-wider text-[var(--soft-text)] lg:flex">
-          <span>
-            <span className="mr-2 text-[var(--signal)]">STATUS</span>
-            参数解析器待命
-          </span>
-          <span>UNIT / MM</span>
-          <span>SAFE / {safeMode ? 'ON' : 'OFF'}</span>
-        </div>
-        <div className="flex items-center gap-3">
+        <div className="relative flex items-center gap-2">
           <span className="hidden items-center gap-2 text-xs text-[var(--muted-text)] sm:flex">
             <span
               className={`size-1.5 rounded-full ${bridgeOnline ? 'bg-[var(--signal)]' : 'bg-[var(--danger)]'}`}
             />
-            {bridgeOnline ? '本机桥接在线' : '本机桥接未启动'}
+            {language === 'zh'
+              ? bridgeOnline
+                ? '本机桥接在线'
+                : '本机桥接未启动'
+              : bridgeOnline
+                ? 'Local bridge online'
+                : 'Local bridge offline'}
           </span>
-          <Badge
-            variant="outline"
-            className="rounded-lg border-[var(--line)] bg-[var(--raised)] font-mono text-[10px] text-[var(--muted-text)]"
-          >
-            DESKTOP / v0.2
-          </Badge>
           <button
             type="button"
-            onClick={() =>
-              setTheme((current) => (current === 'dark' ? 'light' : 'dark'))
-            }
-            aria-label={theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'}
-            title={theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'}
-            className="grid size-8 place-items-center rounded-lg border border-[var(--line)] bg-[var(--raised)] text-[var(--muted-text)] transition-colors hover:text-[var(--text)]"
+            onClick={() => setSettingsOpen((current) => !current)}
+            aria-expanded={settingsOpen}
+            aria-label={language === 'zh' ? '打开设置' : 'Open settings'}
+            className="flex h-8 items-center gap-2 rounded-md border border-[var(--line)] bg-[var(--raised)] px-2.5 text-xs text-[var(--text)] transition-colors hover:bg-[var(--signal-soft)]"
           >
-            {theme === 'dark' ? (
-              <Sun className="size-4" />
-            ) : (
-              <Moon className="size-4" />
-            )}
+            <Settings className="size-4" />
+            <span>{language === 'zh' ? '设置' : 'Settings'}</span>
           </button>
+          {settingsOpen ? (
+            <div className="absolute top-10 right-0 z-50 w-60 rounded-lg border border-[var(--line)] bg-[var(--popover)] p-3 shadow-[var(--shadow)]">
+              <p className="mb-2 text-xs font-medium">{language === 'zh' ? '语言' : 'Language'}</p>
+              <div className="grid grid-cols-2 gap-1">
+                <button onClick={() => changeLanguage('zh')} className={`h-9 rounded-md border text-xs ${language === 'zh' ? 'border-[var(--signal)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)]'}`}>{language === 'zh' ? '中文' : 'Chinese'}</button>
+                <button onClick={() => changeLanguage('en')} className={`h-9 rounded-md border text-xs ${language === 'en' ? 'border-[var(--signal)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)]'}`}>{language === 'zh' ? '英文' : 'English'}</button>
+              </div>
+              <p className="mt-3 mb-2 text-xs font-medium">{language === 'zh' ? '外观' : 'Appearance'}</p>
+              <div className="grid grid-cols-2 gap-1">
+                <button onClick={() => setTheme('dark')} className={`flex h-9 items-center justify-center gap-1.5 rounded-md border text-xs ${theme === 'dark' ? 'border-[var(--signal)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)]'}`}><Moon className="size-3.5" />{language === 'zh' ? '黑色' : 'Dark'}</button>
+                <button onClick={() => setTheme('light')} className={`flex h-9 items-center justify-center gap-1.5 rounded-md border text-xs ${theme === 'light' ? 'border-[var(--signal)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)]'}`}><Sun className="size-3.5" />{language === 'zh' ? '白色' : 'Light'}</button>
+              </div>
+            </div>
+          ) : null}
         </div>
       </header>
 
-      <div className="mt-3 grid min-h-[calc(100vh-5.75rem)] grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_300px_320px]">
-        <section className="min-w-0 overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--workspace)] shadow-[var(--shadow)]">
+      <div className="mt-1.5 grid min-h-[calc(100vh-4.125rem)] grid-cols-1 gap-1.5 xl:grid-cols-[minmax(0,1fr)_296px_316px]">
+        <section className="min-w-0 overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--workspace)] shadow-[var(--shadow)]">
           <ModelPreview
             taskStatus={taskStatus}
             apps={apps}
@@ -327,12 +350,14 @@ export default function Home() {
             safeMode={safeMode}
             setSafeMode={setSafeMode}
             theme={theme}
+            language={language}
           />
         </section>
 
         <SpatialCommandPanel
           setPrompt={setPrompt}
           safeMode={safeMode}
+          language={language}
         />
 
         <ChatSidebar
@@ -346,6 +371,7 @@ export default function Home() {
           jobId={jobId}
           latestLog={logs.at(-1)?.text || '等待空间指令'}
           taskStatus={taskStatus}
+          language={language}
         />
       </div>
     </main>
@@ -362,6 +388,7 @@ type ModelPreviewProps = {
   safeMode: boolean;
   setSafeMode: (value: boolean) => void;
   theme: 'dark' | 'light';
+  language: Language;
 };
 
 function ModelPreview({
@@ -372,6 +399,7 @@ function ModelPreview({
   safeMode,
   setSafeMode,
   theme,
+  language,
 }: ModelPreviewProps) {
   const [view, setView] = useState<CameraView>('perspective');
   const views: {
@@ -379,11 +407,17 @@ function ModelPreview({
     number: string;
     name?: string;
     detail: string;
-  }[] = [
-    { id: 'perspective', number: '视角01', name: '透视', detail: '自由旋转' },
-    { id: 'top', number: '视角02', name: '顶视', detail: 'XY 平面' },
-    { id: 'right', number: '视角03', name: '右视', detail: 'YZ 平面' },
-  ];
+  }[] = language === 'zh'
+    ? [
+        { id: 'perspective', number: '视角01', name: '透视', detail: '自由旋转' },
+        { id: 'top', number: '视角02', name: '顶视', detail: '俯视' },
+        { id: 'right', number: '视角03', name: '右视', detail: '侧视' },
+      ]
+    : [
+        { id: 'perspective', number: 'View 01', name: 'Perspective', detail: 'Orbit' },
+        { id: 'top', number: 'View 02', name: 'Top', detail: 'Overhead' },
+        { id: 'right', number: 'View 03', name: 'Right', detail: 'Side' },
+      ];
 
   return (
     <div
@@ -392,10 +426,7 @@ function ModelPreview({
     >
       <div className="pointer-events-none absolute top-6 left-7 z-10">
         <p className="font-mono text-xs tracking-[0.18em] text-[var(--signal)]">
-          MODEL PREVIEW
-        </p>
-        <p className="mt-1 text-xs text-[var(--muted-text)]">
-          工业挖掘机 / Rhino 3DM
+          {language === 'zh' ? '模型预览' : 'Model Preview'}
         </p>
       </div>
 
@@ -411,9 +442,21 @@ function ModelPreview({
               key={app.id}
               type="button"
               onClick={() => toggleApp(app.id)}
-              aria-label={`选择 ${app.name}`}
+              aria-label={language === 'zh' ? `选择 ${app.name}` : `Select ${app.name}`}
               aria-pressed={active}
-              title={app.detail}
+              title={
+                language === 'zh'
+                  ? app.state === 'connected'
+                    ? '已连接'
+                    : app.state === 'offline'
+                      ? '未检测到连接'
+                      : '等待安装适配器'
+                  : app.state === 'connected'
+                    ? 'Connected'
+                    : app.state === 'offline'
+                      ? 'Connection not detected'
+                      : 'Adapter setup required'
+              }
               className={`relative flex h-7 items-center gap-1.5 rounded-md border px-2 text-[11px] transition-colors ${active ? 'border-[var(--signal)] bg-[var(--signal-soft)] text-[var(--text)]' : 'border-[var(--line)] bg-[var(--panel)] text-[var(--muted-text)] hover:text-[var(--text)]'}`}
             >
               <Icon className="size-3.5" />
@@ -426,32 +469,32 @@ function ModelPreview({
         })}
         <div className="ml-1 flex h-7 items-center gap-2 rounded-md border border-[var(--line)] bg-[var(--panel)] px-2 text-[10px] text-[var(--muted-text)]">
           <ShieldCheck className="size-3.5 text-[var(--signal)]" />
-          SAFE
+          {language === 'zh' ? '安全' : 'Safe'}
           <Switch
             checked={safeMode}
             onCheckedChange={setSafeMode}
-            aria-label="切换安全模式"
+            aria-label={language === 'zh' ? '切换安全模式' : 'Toggle safe mode'}
             className="scale-75"
           />
         </div>
       </div>
 
       <div className="absolute inset-0 right-52">
-        <InteractiveModel cameraView={view} theme={theme} />
+        <InteractiveModel cameraView={view} theme={theme} language={language} />
       </div>
 
       <div
         className="absolute inset-y-5 right-5 z-10 flex w-40 flex-col gap-2 border-l border-[var(--line)] pl-3"
-        aria-label="模型观察角度"
+        aria-label={language === 'zh' ? '模型观察角度' : 'Model camera views'}
       >
         <p className="mb-1 font-mono text-[10px] tracking-[0.14em] text-[var(--soft-text)]">
-          CAMERA VIEWS
+          {language === 'zh' ? '固定视角' : 'Camera Views'}
         </p>
         {views.map((item) => (
           <button
             key={item.id}
             onClick={() => setView(item.id)}
-            aria-label={`切换到${item.name || '无名'}`}
+            aria-label={language === 'zh' ? `切换到${item.name || '无名'}` : `Switch to ${item.name || 'Unnamed'}`}
             className={`group relative h-32 overflow-hidden rounded-lg border text-left transition-colors ${view === item.id ? 'border-[var(--signal)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)] hover:bg-[var(--raised)]'}`}
           >
             <ViewThumbnail
@@ -460,7 +503,7 @@ function ModelPreview({
               theme={theme}
             />
             <span className="absolute top-2 right-2 rounded bg-[var(--raised)] px-1.5 py-0.5 font-mono text-[8px] text-[var(--soft-text)]">
-              全部模型
+              {language === 'zh' ? '完整模型' : 'Full Model'}
             </span>
             <span className="absolute inset-x-2 bottom-2 flex items-end justify-between">
               <span className="min-w-0">
@@ -470,7 +513,7 @@ function ModelPreview({
                 <span
                   className={`block truncate text-xs ${view === item.id ? 'text-[var(--text)]' : 'text-[var(--muted-text)]'}`}
                 >
-                  {item.name || '无名'}
+                    {item.name || (language === 'zh' ? '无名' : 'Unnamed')}
                 </span>
               </span>
               <span className="pb-0.5 font-mono text-[8px] text-[var(--soft-text)]">
@@ -480,18 +523,18 @@ function ModelPreview({
           </button>
         ))}
         <div className="mt-auto border-t border-[var(--line)] pt-3 text-[10px] leading-5 text-[var(--soft-text)]">
-          <p>拖动 / 旋转</p>
-          <p>滚轮 / 缩放</p>
+          <p>{language === 'zh' ? '拖动旋转' : 'Drag to orbit'}</p>
+          <p>{language === 'zh' ? '滚轮缩放' : 'Scroll to zoom'}</p>
         </div>
       </div>
 
       <div className="pointer-events-none absolute top-24 left-7 z-10 font-mono text-[10px] leading-5 text-[var(--soft-text)]">
-        <p>OBJECT / EXCAVATOR</p>
-        <p>FORMAT / RHINO 3DM</p>
-        <p>SOURCE / MCNEEL BONGO</p>
+        <p>{language === 'zh' ? '对象 / 工业挖掘机' : 'Object / Excavator'}</p>
+        <p>{language === 'zh' ? '格式 / Rhino 3DM' : 'Format / Rhino 3DM'}</p>
+        <p>{language === 'zh' ? '来源 / McNeel' : 'Source / McNeel'}</p>
       </div>
       <div className="pointer-events-none absolute right-52 bottom-6 z-10 text-right font-mono text-[10px] leading-5 text-[var(--soft-text)]">
-        <p>OFFICIAL SAMPLE / LOCAL</p>
+        <p>{language === 'zh' ? '官方示例 / 本地' : 'Official Sample / Local'}</p>
         <p
           className={
             taskStatus === 'error'
@@ -499,19 +542,27 @@ function ModelPreview({
               : 'text-[var(--signal)]'
           }
         >
-          {taskStatus === 'error'
-            ? 'CHECK FAILED'
-            : taskStatus === 'running'
-              ? 'ANALYSING'
-              : taskStatus === 'success'
-                ? 'TASK STAGED'
-                : 'GEOMETRY READY'}
+          {language === 'zh'
+            ? taskStatus === 'error'
+              ? '检查失败'
+              : taskStatus === 'running'
+                ? '正在分析'
+                : taskStatus === 'success'
+                  ? '任务已暂存'
+                  : '模型已就绪'
+            : taskStatus === 'error'
+              ? 'Check Failed'
+              : taskStatus === 'running'
+                ? 'Analysing'
+                : taskStatus === 'success'
+                  ? 'Task Staged'
+                  : 'Geometry Ready'}
         </p>
       </div>
       {taskStatus === 'running' ? (
         <div className="model-scan pointer-events-none absolute inset-x-0 top-0 h-px bg-[var(--signal)]" />
       ) : null}
-      <StatusLights status={taskStatus} />
+      <StatusLights status={taskStatus} language={language} />
     </div>
   );
 }
@@ -535,6 +586,7 @@ type RhinoModelCanvasProps = {
   theme: 'dark' | 'light';
   interactive?: boolean;
   active?: boolean;
+  language?: Language;
 };
 
 function RhinoModelCanvas({
@@ -542,6 +594,7 @@ function RhinoModelCanvas({
   theme,
   interactive = false,
   active = false,
+  language = 'zh',
 }: RhinoModelCanvasProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const smokeTest =
@@ -565,12 +618,12 @@ function RhinoModelCanvas({
     const palette =
       theme === 'dark'
         ? {
-            background: 0x171a1b,
+            background: 0x000000,
             line: active ? 0xcef20d : 0xd8dedb,
             secondary: 0x737d79,
           }
         : {
-            background: 0xf0f2ef,
+            background: 0xffffff,
             line: active ? 0x769700 : 0x354b48,
             secondary: 0x6d817d,
           };
@@ -718,11 +771,13 @@ function RhinoModelCanvas({
       className={`relative size-full overflow-hidden ${interactive ? 'cursor-grab active:cursor-grabbing' : 'pointer-events-none'}`}
       aria-label={
         interactive
-          ? '可旋转的 Rhino 工业挖掘机模型，拖动旋转，滚轮缩放'
+          ? language === 'zh'
+            ? '可旋转的 Rhino 工业挖掘机模型，拖动旋转，滚轮缩放'
+            : 'Rotatable Rhino excavator model. Drag to orbit and scroll to zoom.'
           : undefined
       }
     >
-      <ExcavatorFallback view={cameraView} compact={!interactive} />
+      <ExcavatorFallback view={cameraView} compact={!interactive} language={language} />
     </div>
   );
 }
@@ -730,9 +785,11 @@ function RhinoModelCanvas({
 function ExcavatorFallback({
   view,
   compact,
+  language,
 }: {
   view: CameraView;
   compact: boolean;
+  language: Language;
 }) {
   const transform =
     view === 'top'
@@ -766,7 +823,7 @@ function ExcavatorFallback({
       </svg>
       {!compact ? (
         <span className="absolute bottom-[22%] font-mono text-[10px] tracking-[0.18em] text-[var(--soft-text)]">
-          LOADING EXCAVATOR.3DM
+          {language === 'zh' ? '正在载入模型' : 'Loading Model'}
         </span>
       ) : null}
     </div>
@@ -776,11 +833,13 @@ function ExcavatorFallback({
 function InteractiveModel({
   cameraView,
   theme,
+  language,
 }: {
   cameraView: CameraView;
   theme: 'dark' | 'light';
+  language: Language;
 }) {
-  return <RhinoModelCanvas cameraView={cameraView} theme={theme} interactive />;
+  return <RhinoModelCanvas cameraView={cameraView} theme={theme} language={language} interactive />;
 }
 
 function ViewThumbnail({
@@ -803,30 +862,36 @@ function ViewThumbnail({
   );
 }
 
-function StatusLights({ status }: { status: TaskStatus }) {
-  const steps = [
-    { number: '01', title: '解析尺寸与特征' },
-    { number: '02', title: '生成软件指令' },
-    { number: '03', title: '校验并执行' },
-  ];
+function StatusLights({ status, language }: { status: TaskStatus; language: Language }) {
+  const steps = language === 'zh'
+    ? [
+        { number: '01', title: '解析尺寸与特征' },
+        { number: '02', title: '生成软件指令' },
+        { number: '03', title: '校验并执行' },
+      ]
+    : [
+        { number: '01', title: 'Parse features' },
+        { number: '02', title: 'Generate commands' },
+        { number: '03', title: 'Validate and run' },
+      ];
 
   const stateFor = (index: number) => {
     if (status === 'idle')
-      return { label: index === 2 ? '等待' : '待命', tone: 'off' } as const;
+      return { label: language === 'zh' ? (index === 2 ? '等待' : '待命') : (index === 2 ? 'Waiting' : 'Ready'), tone: 'off' } as const;
     if (status === 'running') {
-      if (index === 0) return { label: '完成', tone: 'done' } as const;
-      if (index === 1) return { label: '处理中', tone: 'active' } as const;
-      return { label: '等待', tone: 'off' } as const;
+      if (index === 0) return { label: language === 'zh' ? '完成' : 'Done', tone: 'done' } as const;
+      if (index === 1) return { label: language === 'zh' ? '处理中' : 'Running', tone: 'active' } as const;
+      return { label: language === 'zh' ? '等待' : 'Waiting', tone: 'off' } as const;
     }
-    if (status === 'success') return { label: '完成', tone: 'done' } as const;
-    if (index < 2) return { label: '完成', tone: 'done' } as const;
-    return { label: '错误', tone: 'error' } as const;
+    if (status === 'success') return { label: language === 'zh' ? '完成' : 'Done', tone: 'done' } as const;
+    if (index < 2) return { label: language === 'zh' ? '完成' : 'Done', tone: 'done' } as const;
+    return { label: language === 'zh' ? '错误' : 'Error', tone: 'error' } as const;
   };
 
   return (
     <div
       className="absolute bottom-6 left-7 z-10 flex overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)] shadow-[var(--shadow)]"
-      aria-label="任务阶段指示灯"
+      aria-label={language === 'zh' ? '任务阶段指示灯' : 'Task stage indicators'}
     >
       {steps.map((step, index) => {
         const state = stateFor(index);
@@ -862,11 +927,13 @@ function StatusLights({ status }: { status: TaskStatus }) {
 type SpatialCommandPanelProps = {
   setPrompt: (value: string | ((current: string) => string)) => void;
   safeMode: boolean;
+  language: Language;
 };
 
 function SpatialCommandPanel({
   setPrompt,
   safeMode,
+  language,
 }: SpatialCommandPanelProps) {
   const [parameters, setParameters] = useState({
     boom: '12',
@@ -876,13 +943,21 @@ function SpatialCommandPanel({
     track: '1850',
     scale: '100',
   });
-  const relations = [
-    '将动臂绕主铰接轴向上旋转 12°。',
-    '让斗杆末端与铲斗销轴保持同轴。',
-    '保持左右履带关于车身中心面对称。',
-    '将驾驶室约束在回转平台上方。',
-    '锁定铲斗、斗杆与液压连杆的连接关系。',
-  ];
+  const relations = language === 'zh'
+    ? [
+        '将动臂绕主铰接轴向上旋转 12°。',
+        '让斗杆末端与铲斗销轴保持同轴。',
+        '保持左右履带关于车身中心面对称。',
+        '将驾驶室约束在回转平台上方。',
+        '锁定铲斗、斗杆与液压连杆的连接关系。',
+      ]
+    : [
+        'Rotate the boom 12° upward around the main pivot.',
+        'Keep the arm end coaxial with the bucket pin.',
+        'Keep both tracks symmetric about the body center plane.',
+        'Constrain the cab above the rotating platform.',
+        'Lock the bucket, arm, and hydraulic linkage connections.',
+      ];
 
   const insertText = (text: string) => {
     setPrompt((current) =>
@@ -892,25 +967,22 @@ function SpatialCommandPanel({
 
   const writeParameters = () => {
     insertText(
-      `挖掘机构件参数：动臂 ${parameters.boom}°，斗杆 ${parameters.arm}°，铲斗 ${parameters.bucket}°，平台回转 ${parameters.slew}°，履带间距 ${parameters.track} mm，显示比例 ${parameters.scale}%。`,
+      language === 'zh'
+        ? `挖掘机构件参数：动臂 ${parameters.boom}°，斗杆 ${parameters.arm}°，铲斗 ${parameters.bucket}°，平台回转 ${parameters.slew}°，履带间距 ${parameters.track} mm，显示比例 ${parameters.scale}%。`
+        : `Excavator parameters: boom ${parameters.boom}°, arm ${parameters.arm}°, bucket ${parameters.bucket}°, platform rotation ${parameters.slew}°, track spacing ${parameters.track} mm, display scale ${parameters.scale}%.`,
     );
   };
 
   return (
     <aside
-      className="flex min-h-[700px] min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--panel)] shadow-[var(--shadow)]"
-      aria-label="空间指令界面"
+      className="flex min-h-[700px] min-w-0 flex-col overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)] shadow-[var(--shadow)]"
+      aria-label={language === 'zh' ? '空间指令界面' : 'Spatial command panel'}
     >
-      <div className="border-b border-[var(--line)] px-5 py-5">
+      <div className="flex h-12 items-center justify-between border-b border-[var(--line)] px-4">
         <p className="font-mono text-xs tracking-[0.16em] text-[var(--signal)]">
-          SPACE COMMAND
+          {language === 'zh' ? '空间指令' : 'Spatial Command'}
         </p>
-        <div className="mt-1.5 flex items-center justify-between gap-3 text-xs text-[var(--muted-text)]">
-          <span>用空间关系描述模型修改</span>
-          <span
-            className={`size-1.5 rounded-full ${safeMode ? 'bg-[var(--signal)]' : 'bg-[#c68a45]'}`}
-          />
-        </div>
+        <span className={`size-1.5 rounded-full ${safeMode ? 'bg-[var(--signal)]' : 'bg-[#c68a45]'}`} />
       </div>
 
       <Tabs defaultValue="space" className="min-h-0 flex-1 gap-0">
@@ -922,19 +994,19 @@ function SpatialCommandPanel({
             value="object"
             className="h-12 rounded-none px-1 text-xs text-[var(--muted-text)] data-active:text-[var(--signal)]"
           >
-            01 对象
+            {language === 'zh' ? '01 对象' : '01 Object'}
           </TabsTrigger>
           <TabsTrigger
             value="parameters"
             className="h-12 rounded-none px-1 text-xs text-[var(--muted-text)] data-active:text-[var(--signal)]"
           >
-            02 构件
+            {language === 'zh' ? '02 构件' : '02 Parts'}
           </TabsTrigger>
           <TabsTrigger
             value="space"
             className="h-12 rounded-none px-1 text-xs text-[var(--muted-text)] data-active:text-[var(--signal)]"
           >
-            03 空间
+            {language === 'zh' ? '03 空间' : '03 Space'}
           </TabsTrigger>
         </TabsList>
 
@@ -942,10 +1014,10 @@ function SpatialCommandPanel({
           <div className="grid h-full min-h-56 place-items-center rounded-xl border border-dashed border-[var(--line)] bg-[var(--workspace)]">
             <div className="text-center">
               <p className="font-mono text-[10px] tracking-[0.16em] text-[var(--soft-text)]">
-                EMPTY SLOT / 01
+                {language === 'zh' ? '未选择对象' : 'No Selection'}
               </p>
               <p className="mt-2 text-xs text-[var(--muted-text)]">
-                等待从模型中选择对象
+                {language === 'zh' ? '请从模型中选择对象' : 'Select an object from the model'}
               </p>
             </div>
           </div>
@@ -956,46 +1028,46 @@ function SpatialCommandPanel({
           className="m-0 min-h-0 overflow-y-auto p-4"
         >
           <p className="mb-4 text-xs leading-5 text-[var(--muted-text)]">
-            定义构件本身的尺寸和特征，再写入空间指令。
+            {language === 'zh' ? '定义构件尺寸和特征。' : 'Define part dimensions and features.'}
           </p>
           <div className="grid grid-cols-2 gap-3">
             <ParameterField
-              label="动臂角 / °"
+              label={language === 'zh' ? '动臂角 / °' : 'Boom angle / °'}
               value={parameters.boom}
               onChange={(value) =>
                 setParameters((current) => ({ ...current, boom: value }))
               }
             />
             <ParameterField
-              label="斗杆角 / °"
+              label={language === 'zh' ? '斗杆角 / °' : 'Arm angle / °'}
               value={parameters.arm}
               onChange={(value) =>
                 setParameters((current) => ({ ...current, arm: value }))
               }
             />
             <ParameterField
-              label="铲斗角 / °"
+              label={language === 'zh' ? '铲斗角 / °' : 'Bucket angle / °'}
               value={parameters.bucket}
               onChange={(value) =>
                 setParameters((current) => ({ ...current, bucket: value }))
               }
             />
             <ParameterField
-              label="回转角 / °"
+              label={language === 'zh' ? '回转角 / °' : 'Rotation / °'}
               value={parameters.slew}
               onChange={(value) =>
                 setParameters((current) => ({ ...current, slew: value }))
               }
             />
             <ParameterField
-              label="履带间距 / mm"
+              label={language === 'zh' ? '履带间距 / mm' : 'Track spacing / mm'}
               value={parameters.track}
               onChange={(value) =>
                 setParameters((current) => ({ ...current, track: value }))
               }
             />
             <ParameterField
-              label="显示比例 / %"
+              label={language === 'zh' ? '显示比例 / %' : 'Display scale / %'}
               value={parameters.scale}
               onChange={(value) =>
                 setParameters((current) => ({ ...current, scale: value }))
@@ -1007,13 +1079,13 @@ function SpatialCommandPanel({
             onClick={writeParameters}
             className="mt-4 h-9 w-full rounded-lg border-[var(--signal)] bg-[var(--signal-soft)] text-xs text-[var(--text)] hover:bg-[var(--signal)] hover:text-[var(--primary-foreground)]"
           >
-            写入空间指令
+            {language === 'zh' ? '写入空间指令' : 'Add to command'}
           </Button>
         </TabsContent>
 
         <TabsContent value="space" className="m-0 min-h-0 overflow-y-auto p-4">
           <p className="mb-3 text-xs leading-5 text-[var(--muted-text)]">
-            选择关系短语，组合“对象 + 方位 + 参照 + 数值”。
+            {language === 'zh' ? '选择关系并组合空间指令。' : 'Select relations to compose a spatial command.'}
           </p>
           <div className="space-y-2">
             {relations.map((relation) => (
@@ -1028,16 +1100,16 @@ function SpatialCommandPanel({
           </div>
           <div className="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-[var(--line)] font-mono text-[10px]">
             <span className="bg-[var(--panel)] p-2 text-[var(--soft-text)]">
-              参照 / 基准面
+              {language === 'zh' ? '参照 / 基准面' : 'Reference / Base plane'}
             </span>
             <span className="bg-[var(--panel)] p-2 text-[var(--soft-text)]">
-              坐标 / 世界坐标
+              {language === 'zh' ? '坐标 / 世界坐标' : 'Coordinates / World'}
             </span>
             <span className="bg-[var(--panel)] p-2 text-[var(--soft-text)]">
-              方向 / +Z
+              {language === 'zh' ? '方向 / 向上' : 'Direction / Up'}
             </span>
             <span className="bg-[var(--panel)] p-2 text-[var(--soft-text)]">
-              约束 / 保持关联
+              {language === 'zh' ? '约束 / 保持关联' : 'Constraint / Preserve links'}
             </span>
           </div>
         </TabsContent>
@@ -1058,6 +1130,7 @@ type ChatSidebarProps = {
   jobId: string;
   latestLog: string;
   taskStatus: TaskStatus;
+  language: Language;
 };
 
 function ChatSidebar({
@@ -1071,48 +1144,46 @@ function ChatSidebar({
   jobId,
   latestLog,
   taskStatus,
+  language,
 }: ChatSidebarProps) {
   const statusLabel =
     taskStatus === 'running'
-      ? '正在处理模型指令'
+      ? language === 'zh' ? '正在处理模型指令' : 'Processing model command'
       : taskStatus === 'success'
-        ? '任务已进入安全队列'
+        ? language === 'zh' ? '任务已进入安全队列' : 'Task added to safe queue'
         : taskStatus === 'error'
-          ? '任务需要检查'
-          : '等待你的指令';
+          ? language === 'zh' ? '任务需要检查' : 'Task needs review'
+          : language === 'zh' ? '等待你的指令' : 'Waiting for your command';
 
   return (
     <aside
-      className="flex min-h-[700px] min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--panel)] shadow-[var(--shadow)]"
-      aria-label="AI 对话侧栏"
+      className="flex min-h-[700px] min-w-0 flex-col overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)] shadow-[var(--shadow)]"
+      aria-label={language === 'zh' ? '智能对话侧栏' : 'AI chat sidebar'}
     >
-      <div className="border-b border-[var(--line)] px-5 py-5">
+      <div className="flex h-12 items-center border-b border-[var(--line)] px-4">
         <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="font-mono text-xs tracking-[0.16em] text-[var(--signal)]">AI DIALOGUE</p>
-            <p className="mt-1.5 text-xs text-[var(--muted-text)]">独立模型对话</p>
-          </div>
+          <p className="font-mono text-xs tracking-[0.16em] text-[var(--signal)]">{language === 'zh' ? '智能对话' : 'AI Dialogue'}</p>
           <span className={`size-2 rounded-full ${running ? 'animate-pulse bg-[var(--signal)]' : 'bg-[var(--soft-text)]'}`} />
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-5" aria-live="polite">
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3" aria-live="polite">
         <div className="max-w-[92%] rounded-xl rounded-tl-sm border border-[var(--line)] bg-[var(--raised)] px-3.5 py-3 text-sm leading-6 text-[var(--text)]">
-          <p>工业挖掘机模型已载入。你可以直接描述要旋转、约束或调整的部件。</p>
-          <p className="mt-2 font-mono text-[10px] text-[var(--soft-text)]">EXCAVATOR.3DM / 48 OBJECTS</p>
+          <p>{language === 'zh' ? '工业挖掘机模型已载入。你可以直接描述要旋转、约束或调整的部件。' : 'The excavator model is loaded. Describe the part you want to rotate, constrain, or adjust.'}</p>
+          <p className="mt-2 font-mono text-[10px] text-[var(--soft-text)]">{language === 'zh' ? '48 个对象' : '48 Objects'}</p>
         </div>
 
         <div className="ml-auto max-w-[92%] rounded-xl rounded-tr-sm bg-[var(--signal-soft)] px-3.5 py-3 text-sm leading-6 text-[var(--text)]">
-          当前目标：{targets}
+          {language === 'zh' ? '当前目标：' : 'Current target: '}{targets}
         </div>
 
         <div className="mt-auto rounded-xl border border-[var(--line)] bg-[var(--workspace)] p-3">
           <div className="flex items-center justify-between gap-3 font-mono text-[10px] text-[var(--soft-text)]">
             <span>{statusLabel}</span>
-            <span>{safeMode ? 'SAFE / ON' : 'SAFE / OFF'}</span>
+            <span>{language === 'zh' ? `安全 / ${safeMode ? '开启' : '关闭'}` : `Safe / ${safeMode ? 'On' : 'Off'}`}</span>
           </div>
           <p className={`mt-2 text-xs leading-5 ${taskStatus === 'error' ? 'text-[var(--danger)]' : 'text-[var(--muted-text)]'}`}>{latestLog}</p>
-          <p className="mt-2 truncate font-mono text-[9px] text-[var(--soft-text)]">JOB / {jobId}</p>
+          <p className="mt-2 truncate font-mono text-[9px] text-[var(--soft-text)]">{language === 'zh' ? '任务' : 'Job'} / {jobId}</p>
         </div>
       </div>
 
@@ -1120,15 +1191,14 @@ function ChatSidebar({
         <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] px-4 py-2 font-mono text-[10px] text-[var(--soft-text)]">
           <span className="flex min-w-0 items-center gap-2">
             <Command className="size-3.5 shrink-0 text-[var(--signal)]" />
-            <span className="truncate">发送到 / {targets}</span>
+            <span className="truncate">{language === 'zh' ? '发送到' : 'Send to'} / {targets}</span>
           </span>
-          <span>UTF-8</span>
         </div>
         <Textarea
           value={prompt}
           onChange={(event) => setPrompt(event.target.value)}
           className="min-h-32 resize-none rounded-none border-0 bg-[var(--workspace)] px-4 py-3 text-sm leading-6 text-[var(--text)] shadow-none focus-visible:ring-0"
-          placeholder="描述你希望创建或修改的模型……"
+          placeholder={language === 'zh' ? '描述你希望创建或修改的模型……' : 'Describe the model you want to create or modify…'}
         />
         <div className="border-t border-[var(--line)] p-3">
           <Button
@@ -1137,7 +1207,9 @@ function ChatSidebar({
             className="h-11 w-full rounded-lg bg-[var(--signal)] text-[var(--primary-foreground)] hover:brightness-95"
           >
             <Play className="size-4 fill-current" />
-            {running ? '正在解析空间关系' : '提交空间指令'}
+            {language === 'zh'
+              ? running ? '正在解析空间关系' : '提交空间指令'
+              : running ? 'Parsing spatial relations' : 'Submit command'}
           </Button>
         </div>
       </div>
