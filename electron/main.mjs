@@ -1,4 +1,5 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
+import { readFile, readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,11 +7,72 @@ import { createJob, getJobs, getStatuses } from '../bridge/server.mjs';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(currentDir, '..');
+const modelDirectory = process.env.MODELING_MODEL_DIRECTORY
+  ? path.resolve(process.env.MODELING_MODEL_DIRECTORY)
+  : path.resolve(projectRoot, '..', 'models');
 const developmentUrl = process.env.ELECTRON_RENDERER_URL;
 const smokeTest = process.env.ELECTRON_SMOKE_TEST === '1';
 
+async function readModelCatalog() {
+  try {
+    const contents = await readFile(
+      path.join(modelDirectory, 'catalog.json'),
+      'utf8',
+    );
+    const catalog = JSON.parse(contents);
+    return Array.isArray(catalog.models) ? catalog.models : [];
+  } catch {
+    return [];
+  }
+}
+
+async function listModels() {
+  const [entries, catalog] = await Promise.all([
+    readdir(modelDirectory, { withFileTypes: true }),
+    readModelCatalog(),
+  ]);
+  const modelFiles = entries
+    .filter(
+      (entry) =>
+        entry.isFile() && path.extname(entry.name).toLowerCase() === '.3dm',
+    )
+    .sort((left, right) => left.name.localeCompare(right.name, 'en'));
+
+  return Promise.all(
+    modelFiles.map(async (entry) => {
+      const metadata = catalog.find((item) => item.file === entry.name) ?? {};
+      const fileStats = await stat(path.join(modelDirectory, entry.name));
+      return {
+        id: metadata.id || path.parse(entry.name).name.toLowerCase(),
+        name: metadata.name || path.parse(entry.name).name,
+        nameZh: metadata.nameZh || metadata.name || path.parse(entry.name).name,
+        file: entry.name,
+        format: 'Rhino 3DM',
+        objectCount: metadata.objects,
+        layerCount: metadata.layers,
+        sizeBytes: fileStats.size,
+        directory: modelDirectory,
+      };
+    }),
+  );
+}
+
+function resolveModelFile(fileName) {
+  if (
+    typeof fileName !== 'string' ||
+    path.basename(fileName) !== fileName ||
+    path.extname(fileName).toLowerCase() !== '.3dm'
+  ) {
+    throw new Error('Invalid model file name');
+  }
+  return path.join(modelDirectory, fileName);
+}
+
 if (smokeTest) {
-  app.setPath('userData', path.join(os.tmpdir(), `modeling-console-smoke-${process.pid}`));
+  app.setPath(
+    'userData',
+    path.join(os.tmpdir(), `modeling-console-smoke-${process.pid}`),
+  );
   app.commandLine.appendSwitch('disable-gpu');
   app.commandLine.appendSwitch('disable-software-rasterizer');
   app.commandLine.appendSwitch('in-process-gpu');
@@ -24,6 +86,14 @@ ipcMain.handle('modeling:get-status', async () => ({
 }));
 ipcMain.handle('modeling:create-job', (_event, input) => createJob(input));
 ipcMain.handle('modeling:get-jobs', () => ({ jobs: getJobs() }));
+ipcMain.handle('modeling:get-models', async () => ({
+  directory: modelDirectory,
+  models: await listModels(),
+}));
+ipcMain.handle('modeling:read-model', async (_event, fileName) => {
+  const file = await readFile(resolveModelFile(fileName));
+  return Uint8Array.from(file).buffer;
+});
 
 function senderWindow(event) {
   return BrowserWindow.fromWebContents(event.sender);
@@ -141,7 +211,9 @@ function createWindow() {
   if (developmentUrl) {
     void window.loadURL(developmentUrl);
   } else {
-    void window.loadFile(path.join(projectRoot, 'dist-electron', 'renderer', 'index.html'));
+    void window.loadFile(
+      path.join(projectRoot, 'dist-electron', 'renderer', 'index.html'),
+    );
   }
 }
 

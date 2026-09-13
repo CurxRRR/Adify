@@ -97,6 +97,9 @@ export default function Home() {
   const [running, setRunning] = useState(false);
   const [taskStatus, setTaskStatus] = useState<TaskStatus>('idle');
   const [modelRevision, setModelRevision] = useState(0);
+  const [models, setModels] = useState<DesktopModel[]>([]);
+  const [loadedModel, setLoadedModel] = useState<DesktopModel | null>(null);
+  const [modelDirectory, setModelDirectory] = useState('');
   const [bridgeOnline, setBridgeOnline] = useState(false);
   const [statuses, setStatuses] = useState<AppStatus[]>([]);
   const [jobId, setJobId] = useState('尚未提交');
@@ -127,7 +130,10 @@ export default function Home() {
         const response = await fetch(`${BRIDGE_URL}/api/status`, {
           cache: 'no-store',
         });
-        if (!response.ok) throw new Error(language === 'zh' ? '桥接服务返回异常' : 'Bridge service error');
+        if (!response.ok)
+          throw new Error(
+            language === 'zh' ? '桥接服务返回异常' : 'Bridge service error',
+          );
         result = (await response.json()) as { apps: AppStatus[] };
       }
       setStatuses(result.apps);
@@ -158,10 +164,19 @@ export default function Home() {
           body: JSON.stringify(input),
         });
         result = (await response.json()) as { id?: string; error?: string };
-        if (!response.ok) throw new Error(result.error || (language === 'zh' ? '任务提交失败' : 'Task submission failed'));
+        if (!response.ok)
+          throw new Error(
+            result.error ||
+              (language === 'zh' ? '任务提交失败' : 'Task submission failed'),
+          );
       }
       setJobId(result.id || '未知任务');
-      addLog('good', language === 'zh' ? `${result.id} 已进入安全队列` : `${result.id} added to the safe queue`);
+      addLog(
+        'good',
+        language === 'zh'
+          ? `${result.id} 已进入安全队列`
+          : `${result.id} added to the safe queue`,
+      );
       return result;
     },
     [addLog, language],
@@ -173,8 +188,12 @@ export default function Home() {
         addLog(
           result.length ? 'good' : 'warn',
           language === 'zh'
-            ? result.length ? '本机桥接服务已连接' : '本机桥接服务未启动'
-            : result.length ? 'Local bridge connected' : 'Local bridge not running',
+            ? result.length
+              ? '本机桥接服务已连接'
+              : '本机桥接服务未启动'
+            : result.length
+              ? 'Local bridge connected'
+              : 'Local bridge not running',
         );
       });
     }, 0);
@@ -184,6 +203,24 @@ export default function Home() {
       window.clearInterval(interval);
     };
   }, [addLog, language, refreshStatus]);
+
+  useEffect(() => {
+    if (!window.modelingDesktop) return;
+    void window.modelingDesktop
+      .getModels()
+      .then((result) => {
+        setModels(result.models);
+        setModelDirectory(result.directory);
+        setLoadedModel(
+          result.models.find((model) => model.file === 'Excavator.3dm') ??
+            result.models[0] ??
+            null,
+        );
+      })
+      .catch(() => {
+        setModels([]);
+      });
+  }, []);
 
   useEffect(() => {
     const modelContext = (
@@ -250,13 +287,23 @@ export default function Home() {
     if (!prompt.trim() || selected.length === 0) return;
     setRunning(true);
     setTaskStatus('running');
-    addLog('active', language === 'zh' ? '正在验证建模指令…' : 'Validating model command…');
+    addLog(
+      'active',
+      language === 'zh' ? '正在验证建模指令…' : 'Validating model command…',
+    );
     try {
       await createJob({ prompt: prompt.trim(), targets: selected, safeMode });
       setTaskStatus('success');
     } catch (error) {
       setTaskStatus('error');
-      addLog('warn', error instanceof Error ? error.message : language === 'zh' ? '任务提交失败' : 'Task submission failed');
+      addLog(
+        'warn',
+        error instanceof Error
+          ? error.message
+          : language === 'zh'
+            ? '任务提交失败'
+            : 'Task submission failed',
+      );
     } finally {
       setRunning(false);
     }
@@ -270,8 +317,10 @@ export default function Home() {
     (language === 'zh' ? '尚未选择' : 'None selected');
 
   const changeLanguage = (nextLanguage: Language) => {
-    const chineseDefault = '将挖掘机动臂绕主铰接轴抬升 12°，保持斗杆和铲斗的连接关系。';
-    const englishDefault = 'Raise the excavator boom 12° around its main pivot while preserving the arm and bucket connections.';
+    const chineseDefault =
+      '将挖掘机动臂绕主铰接轴抬升 12°，保持斗杆和铲斗的连接关系。';
+    const englishDefault =
+      'Raise the excavator boom 12° around its main pivot while preserving the arm and bucket connections.';
     setPrompt((current) =>
       current === chineseDefault || current === englishDefault
         ? nextLanguage === 'zh'
@@ -283,7 +332,10 @@ export default function Home() {
       {
         time: '--:--:--',
         tone: 'active',
-        text: nextLanguage === 'zh' ? '等待空间指令' : 'Waiting for a spatial command',
+        text:
+          nextLanguage === 'zh'
+            ? '等待空间指令'
+            : 'Waiting for a spatial command',
       },
     ]);
     setJobId(nextLanguage === 'zh' ? '尚未提交' : 'Not submitted');
@@ -299,7 +351,9 @@ export default function Home() {
           <div className="grid size-7 place-items-center rounded-md bg-[var(--signal)] text-[var(--primary-foreground)]">
             <Box className="size-4" />
           </div>
-          <h1 className="text-sm font-semibold tracking-wide">{language === 'zh' ? '建模控制台' : 'Modeling Console'}</h1>
+          <h1 className="text-sm font-semibold tracking-wide">
+            {language === 'zh' ? '建模控制台' : 'Modeling Console'}
+          </h1>
         </div>
         <div className="relative flex items-center gap-2">
           <span className="hidden items-center gap-2 text-xs text-[var(--muted-text)] sm:flex">
@@ -326,15 +380,41 @@ export default function Home() {
           </button>
           {settingsOpen ? (
             <div className="absolute top-10 right-0 z-50 w-60 rounded-lg border border-[var(--line)] bg-[var(--popover)] p-3 shadow-[var(--shadow)]">
-              <p className="mb-2 text-xs font-medium">{language === 'zh' ? '语言' : 'Language'}</p>
+              <p className="mb-2 text-xs font-medium">
+                {language === 'zh' ? '语言' : 'Language'}
+              </p>
               <div className="grid grid-cols-2 gap-1">
-                <button onClick={() => changeLanguage('zh')} className={`h-9 rounded-md border text-xs ${language === 'zh' ? 'border-[var(--signal)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)]'}`}>{language === 'zh' ? '中文' : 'Chinese'}</button>
-                <button onClick={() => changeLanguage('en')} className={`h-9 rounded-md border text-xs ${language === 'en' ? 'border-[var(--signal)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)]'}`}>{language === 'zh' ? '英文' : 'English'}</button>
+                <button
+                  onClick={() => changeLanguage('zh')}
+                  className={`h-9 rounded-md border text-xs ${language === 'zh' ? 'border-[var(--signal)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)]'}`}
+                >
+                  {language === 'zh' ? '中文' : 'Chinese'}
+                </button>
+                <button
+                  onClick={() => changeLanguage('en')}
+                  className={`h-9 rounded-md border text-xs ${language === 'en' ? 'border-[var(--signal)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)]'}`}
+                >
+                  {language === 'zh' ? '英文' : 'English'}
+                </button>
               </div>
-              <p className="mt-3 mb-2 text-xs font-medium">{language === 'zh' ? '外观' : 'Appearance'}</p>
+              <p className="mt-3 mb-2 text-xs font-medium">
+                {language === 'zh' ? '外观' : 'Appearance'}
+              </p>
               <div className="grid grid-cols-2 gap-1">
-                <button onClick={() => setTheme('dark')} className={`flex h-9 items-center justify-center gap-1.5 rounded-md border text-xs ${theme === 'dark' ? 'border-[var(--signal)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)]'}`}><Moon className="size-3.5" />{language === 'zh' ? '黑色' : 'Dark'}</button>
-                <button onClick={() => setTheme('light')} className={`flex h-9 items-center justify-center gap-1.5 rounded-md border text-xs ${theme === 'light' ? 'border-[var(--signal)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)]'}`}><Sun className="size-3.5" />{language === 'zh' ? '白色' : 'Light'}</button>
+                <button
+                  onClick={() => setTheme('dark')}
+                  className={`flex h-9 items-center justify-center gap-1.5 rounded-md border text-xs ${theme === 'dark' ? 'border-[var(--signal)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)]'}`}
+                >
+                  <Moon className="size-3.5" />
+                  {language === 'zh' ? '黑色' : 'Dark'}
+                </button>
+                <button
+                  onClick={() => setTheme('light')}
+                  className={`flex h-9 items-center justify-center gap-1.5 rounded-md border text-xs ${theme === 'light' ? 'border-[var(--signal)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)]'}`}
+                >
+                  <Sun className="size-3.5" />
+                  {language === 'zh' ? '白色' : 'Light'}
+                </button>
               </div>
             </div>
           ) : null}
@@ -353,6 +433,8 @@ export default function Home() {
             theme={theme}
             language={language}
             modelRevision={modelRevision}
+            modelFile={loadedModel?.file}
+            model={loadedModel}
           />
         </section>
 
@@ -360,7 +442,15 @@ export default function Home() {
           setPrompt={setPrompt}
           safeMode={safeMode}
           language={language}
-          onLoadModel={() => setModelRevision((current) => current + 1)}
+          models={models}
+          loadedModelId={loadedModel?.id}
+          modelDirectory={modelDirectory}
+          onLoadModel={(modelId) => {
+            const model = models.find((item) => item.id === modelId);
+            if (!model) return;
+            setLoadedModel(model);
+            setModelRevision((current) => current + 1);
+          }}
         />
 
         <ChatSidebar
@@ -400,6 +490,8 @@ type ModelPreviewProps = {
   theme: 'dark' | 'light';
   language: Language;
   modelRevision: number;
+  modelFile?: string;
+  model: DesktopModel | null;
 };
 
 function ModelPreview({
@@ -412,6 +504,8 @@ function ModelPreview({
   theme,
   language,
   modelRevision,
+  modelFile,
+  model,
 }: ModelPreviewProps) {
   const [views, setViews] = useState<CameraPreset[]>([
     { id: 'view-01', direction: 'left', useDirectionName: true },
@@ -421,20 +515,55 @@ function ModelPreview({
   const [activeViewId, setActiveViewId] = useState('view-01');
   const [creatingView, setCreatingView] = useState(false);
   const [newViewName, setNewViewName] = useState('');
-  const [newViewDirection, setNewViewDirection] = useState<FixedCameraView>('right');
-  const activeView = views.find((item) => item.id === activeViewId) ?? views[0]!;
-  const directionNames: Record<CameraView, string> = language === 'zh'
-    ? { perspective: '透视图', top: '顶视图', right: '右视图', left: '左视图', front: '正视图', bottom: '底视图' }
-    : { perspective: 'Perspective View', top: 'Top View', right: 'Right View', left: 'Left View', front: 'Front View', bottom: 'Bottom View' };
+  const [newViewDirection, setNewViewDirection] =
+    useState<FixedCameraView>('right');
+  const activeView =
+    views.find((item) => item.id === activeViewId) ?? views[0]!;
+  const directionNames: Record<CameraView, string> =
+    language === 'zh'
+      ? {
+          perspective: '透视图',
+          top: '顶视图',
+          right: '右视图',
+          left: '左视图',
+          front: '正视图',
+          bottom: '底视图',
+        }
+      : {
+          perspective: 'Perspective View',
+          top: 'Top View',
+          right: 'Right View',
+          left: 'Left View',
+          front: 'Front View',
+          bottom: 'Bottom View',
+        };
   const unnamed = language === 'zh' ? '暂无名' : 'Untitled';
-  const chineseViewNumbers = ['壹', '贰', '叁', '肆', '伍', '陆', '柒', '捌', '玖', '拾'];
+  const chineseViewNumbers = [
+    '壹',
+    '贰',
+    '叁',
+    '肆',
+    '伍',
+    '陆',
+    '柒',
+    '捌',
+    '玖',
+    '拾',
+  ];
   const viewNumber = (index: number) =>
-    language === 'zh' ? chineseViewNumbers[index] || String(index + 1) : String(index + 1).padStart(2, '0');
+    language === 'zh'
+      ? chineseViewNumbers[index] || String(index + 1)
+      : String(index + 1).padStart(2, '0');
   const displayViewName = (item: CameraPreset) =>
-    item.useDirectionName ? directionNames[item.direction] : item.name?.trim() || unnamed;
+    item.useDirectionName
+      ? directionNames[item.direction]
+      : item.name?.trim() || unnamed;
   const addView = () => {
     const id = `view-${Date.now()}`;
-    setViews((current) => [...current, { id, direction: newViewDirection, name: newViewName.trim() }]);
+    setViews((current) => [
+      ...current,
+      { id, direction: newViewDirection, name: newViewName.trim() },
+    ]);
     setActiveViewId(id);
     setNewViewName('');
     setCreatingView(false);
@@ -463,7 +592,9 @@ function ModelPreview({
               key={app.id}
               type="button"
               onClick={() => toggleApp(app.id)}
-              aria-label={language === 'zh' ? `选择 ${app.name}` : `Select ${app.name}`}
+              aria-label={
+                language === 'zh' ? `选择 ${app.name}` : `Select ${app.name}`
+              }
               aria-pressed={active}
               title={
                 language === 'zh'
@@ -501,7 +632,14 @@ function ModelPreview({
       </div>
 
       <div className="absolute inset-0 right-40">
-        <InteractiveModel key={modelRevision} cameraView={activeView.direction} theme={theme} language={language} />
+        <InteractiveModel
+          key={modelRevision}
+          cameraView={activeView.direction}
+          theme={theme}
+          language={language}
+          modelFile={modelFile}
+          modelRevision={modelRevision}
+        />
       </div>
 
       <div
@@ -523,13 +661,25 @@ function ModelPreview({
                 }
                 className={`group relative min-h-32 flex-1 overflow-hidden border-b border-[var(--line)] text-left transition-colors ${active ? 'bg-[var(--signal-soft)] shadow-[inset_3px_0_0_var(--signal)]' : 'bg-[var(--panel)] hover:bg-[var(--raised)]'}`}
               >
-                <ViewThumbnail view={item.direction} active={active} theme={theme} />
+                <ViewThumbnail
+                  view={item.direction}
+                  active={active}
+                  theme={theme}
+                  modelFile={modelFile}
+                  modelRevision={modelRevision}
+                />
                 <span className="absolute top-0 left-0 z-10 flex max-w-full items-center gap-1 border-r border-b border-[var(--signal)] bg-[var(--signal)] px-[2px] py-[1px] text-[var(--primary-foreground)]">
-                  <span className="text-[11px] font-medium">{viewNumber(index)}</span>
-                  <span className="truncate text-[11px] font-medium">{name}</span>
+                  <span className="text-[11px] font-medium">
+                    {viewNumber(index)}
+                  </span>
+                  <span className="truncate text-[11px] font-medium">
+                    {name}
+                  </span>
                 </span>
                 {!item.useDirectionName ? (
-                  <span className="absolute right-2 bottom-2 z-10 border border-[var(--line)] bg-[var(--panel)] px-1.5 py-1 font-mono text-[9px] text-[var(--text)]">{directionNames[item.direction]}</span>
+                  <span className="absolute right-2 bottom-2 z-10 border border-[var(--line)] bg-[var(--panel)] px-1.5 py-1 font-mono text-[9px] text-[var(--text)]">
+                    {directionNames[item.direction]}
+                  </span>
                 ) : null}
               </button>
             );
@@ -555,24 +705,35 @@ function ModelPreview({
               className="mt-2 h-9 rounded-none border-[var(--line)] bg-[var(--workspace)] text-[var(--text)] focus-visible:ring-0"
             />
           </label>
-          <p className="mt-3 text-xs text-[var(--muted-text)]">{language === 'zh' ? '选择方向' : 'Choose direction'}</p>
+          <p className="mt-3 text-xs text-[var(--muted-text)]">
+            {language === 'zh' ? '选择方向' : 'Choose direction'}
+          </p>
           <div className="mt-2 grid grid-cols-2 gap-px overflow-hidden border border-[var(--line)] bg-[var(--line)]">
-            {(['left', 'right', 'top', 'bottom'] as FixedCameraView[]).map((direction) => (
-              <button
-                key={direction}
-                type="button"
-                onClick={() => setNewViewDirection(direction)}
-                className={`h-9 text-xs ${newViewDirection === direction ? 'bg-[var(--signal-soft)] text-[var(--text)]' : 'bg-[var(--panel)] text-[var(--muted-text)]'}`}
-              >
-                {directionNames[direction]}
-              </button>
-            ))}
+            {(['left', 'right', 'top', 'bottom'] as FixedCameraView[]).map(
+              (direction) => (
+                <button
+                  key={direction}
+                  type="button"
+                  onClick={() => setNewViewDirection(direction)}
+                  className={`h-9 text-xs ${newViewDirection === direction ? 'bg-[var(--signal-soft)] text-[var(--text)]' : 'bg-[var(--panel)] text-[var(--muted-text)]'}`}
+                >
+                  {directionNames[direction]}
+                </button>
+              ),
+            )}
           </div>
           <div className="mt-3 grid grid-cols-2 gap-1.5">
-            <Button variant="outline" onClick={() => setCreatingView(false)} className="h-9 rounded-none border-[var(--line)] bg-[var(--panel)] text-xs">
+            <Button
+              variant="outline"
+              onClick={() => setCreatingView(false)}
+              className="h-9 rounded-none border-[var(--line)] bg-[var(--panel)] text-xs"
+            >
               {language === 'zh' ? '取消' : 'Cancel'}
             </Button>
-            <Button onClick={addView} className="h-9 rounded-none bg-[var(--signal)] text-xs text-[var(--primary-foreground)]">
+            <Button
+              onClick={addView}
+              className="h-9 rounded-none bg-[var(--signal)] text-xs text-[var(--primary-foreground)]"
+            >
               {language === 'zh' ? '创建' : 'Create'}
             </Button>
           </div>
@@ -580,12 +741,26 @@ function ModelPreview({
       ) : null}
 
       <div className="pointer-events-none absolute top-24 left-7 z-10 font-mono text-[10px] leading-5 text-[var(--soft-text)]">
-        <p>{language === 'zh' ? '对象 / 工业挖掘机' : 'Object / Excavator'}</p>
-        <p>{language === 'zh' ? '格式 / Rhino 3DM' : 'Format / Rhino 3DM'}</p>
-        <p>{language === 'zh' ? '来源 / McNeel' : 'Source / McNeel'}</p>
+        <p>
+          {language === 'zh'
+            ? `对象 / ${model?.nameZh ?? '正在读取'}`
+            : `Object / ${model?.name ?? 'Loading'}`}
+        </p>
+        <p>
+          {language === 'zh'
+            ? `文件 / ${model?.file ?? '—'}`
+            : `File / ${model?.file ?? '—'}`}
+        </p>
+        <p>
+          {language === 'zh'
+            ? '来源 / 工作区模型库'
+            : 'Source / Workspace Library'}
+        </p>
       </div>
       <div className="pointer-events-none absolute right-44 bottom-6 z-10 text-right font-mono text-[10px] leading-5 text-[var(--soft-text)]">
-        <p>{language === 'zh' ? '官方示例 / 本地' : 'Official Sample / Local'}</p>
+        <p>
+          {language === 'zh' ? '工作区模型 / 本地' : 'Workspace Model / Local'}
+        </p>
         <p
           className={
             taskStatus === 'error'
@@ -618,23 +793,34 @@ function ModelPreview({
   );
 }
 
-const RHINO_MODEL_URL = './models/Excavator.3dm';
-let industrialModelPromise: Promise<THREE.Object3D> | null = null;
+const modelPromises = new Map<string, Promise<THREE.Object3D>>();
 
-function loadIndustrialModel() {
-  if (!industrialModelPromise) {
-    const loader = new Rhino3dmLoader();
-    loader.setLibraryPath('./rhino3dm/');
-    industrialModelPromise = loader
-      .loadAsync(RHINO_MODEL_URL)
-      .finally(() => loader.dispose());
-  }
-  return industrialModelPromise;
+function loadRhinoModel(fileName: string, revision: number) {
+  const cacheKey = `${fileName}:${revision}`;
+  const existing = modelPromises.get(cacheKey);
+  if (existing) return existing;
+
+  const loader = new Rhino3dmLoader();
+  loader.setLibraryPath('./rhino3dm/');
+  const promise = (
+    window.modelingDesktop
+      ? window.modelingDesktop.readModel(fileName).then(
+          (buffer) =>
+            new Promise<THREE.Object3D>((resolve, reject) => {
+              loader.parse(buffer, resolve, reject);
+            }),
+        )
+      : loader.loadAsync(`./models/${encodeURIComponent(fileName)}`)
+  ).finally(() => loader.dispose());
+  modelPromises.set(cacheKey, promise);
+  return promise;
 }
 
 type RhinoModelCanvasProps = {
   cameraView: CameraView;
   theme: 'dark' | 'light';
+  modelFile?: string;
+  modelRevision?: number;
   interactive?: boolean;
   active?: boolean;
   language?: Language;
@@ -643,6 +829,8 @@ type RhinoModelCanvasProps = {
 function RhinoModelCanvas({
   cameraView,
   theme,
+  modelFile,
+  modelRevision = 0,
   interactive = false,
   active = false,
   language = 'zh',
@@ -653,7 +841,7 @@ function RhinoModelCanvas({
 
   useEffect(() => {
     const container = mountRef.current;
-    if (!container || smokeTest) return;
+    if (!container || smokeTest || !modelFile) return;
 
     let renderer: THREE.WebGLRenderer;
     try {
@@ -752,7 +940,7 @@ function RhinoModelCanvas({
       }
     };
 
-    void loadIndustrialModel()
+    void loadRhinoModel(modelFile, modelRevision)
       .then((source) => {
         if (cancelled) return;
         const model = source.clone(true);
@@ -819,23 +1007,35 @@ function RhinoModelCanvas({
       renderer.dispose();
       renderer.domElement.remove();
     };
-  }, [active, cameraView, interactive, smokeTest, theme]);
+  }, [
+    active,
+    cameraView,
+    interactive,
+    modelFile,
+    modelRevision,
+    smokeTest,
+    theme,
+  ]);
 
   return (
     <div
       ref={mountRef}
       data-interactive-model={interactive || undefined}
-      data-model-source="Excavator.3dm"
+      data-model-source={modelFile}
       className={`relative size-full overflow-hidden ${interactive ? 'cursor-grab active:cursor-grabbing' : 'pointer-events-none'}`}
       aria-label={
         interactive
           ? language === 'zh'
-            ? '可旋转的 Rhino 工业挖掘机模型，拖动旋转，滚轮缩放'
-            : 'Rotatable Rhino excavator model. Drag to orbit and scroll to zoom.'
+            ? `可旋转的 Rhino 模型 ${modelFile ?? ''}，拖动旋转，滚轮缩放`
+            : `Rotatable Rhino model ${modelFile ?? ''}. Drag to orbit and scroll to zoom.`
           : undefined
       }
     >
-      <ExcavatorFallback view={cameraView} compact={!interactive} language={language} />
+      <ExcavatorFallback
+        view={cameraView}
+        compact={!interactive}
+        language={language}
+      />
     </div>
   );
 }
@@ -892,22 +1092,39 @@ function InteractiveModel({
   cameraView,
   theme,
   language,
+  modelFile,
+  modelRevision,
 }: {
   cameraView: CameraView;
   theme: 'dark' | 'light';
   language: Language;
+  modelFile?: string;
+  modelRevision: number;
 }) {
-  return <RhinoModelCanvas cameraView={cameraView} theme={theme} language={language} interactive />;
+  return (
+    <RhinoModelCanvas
+      cameraView={cameraView}
+      theme={theme}
+      language={language}
+      modelFile={modelFile}
+      modelRevision={modelRevision}
+      interactive
+    />
+  );
 }
 
 function ViewThumbnail({
   view,
   active,
   theme,
+  modelFile,
+  modelRevision,
 }: {
   view: CameraView;
   active: boolean;
   theme: 'dark' | 'light';
+  modelFile?: string;
+  modelRevision: number;
 }) {
   return (
     <div
@@ -915,41 +1132,88 @@ function ViewThumbnail({
       data-model-framing="fit-all"
       aria-hidden="true"
     >
-      <RhinoModelCanvas cameraView={view} theme={theme} active={active} />
+      <RhinoModelCanvas
+        cameraView={view}
+        theme={theme}
+        modelFile={modelFile}
+        modelRevision={modelRevision}
+        active={active}
+      />
     </div>
   );
 }
 
-function StatusLights({ status, language }: { status: TaskStatus; language: Language }) {
-  const steps = language === 'zh'
-    ? [
-        { number: '01', title: '解析尺寸与特征' },
-        { number: '02', title: '生成软件指令' },
-        { number: '03', title: '校验并执行' },
-      ]
-    : [
-        { number: '01', title: 'Parse features' },
-        { number: '02', title: 'Generate commands' },
-        { number: '03', title: 'Validate and run' },
-      ];
+function StatusLights({
+  status,
+  language,
+}: {
+  status: TaskStatus;
+  language: Language;
+}) {
+  const steps =
+    language === 'zh'
+      ? [
+          { number: '01', title: '解析尺寸与特征' },
+          { number: '02', title: '生成软件指令' },
+          { number: '03', title: '校验并执行' },
+        ]
+      : [
+          { number: '01', title: 'Parse features' },
+          { number: '02', title: 'Generate commands' },
+          { number: '03', title: 'Validate and run' },
+        ];
 
   const stateFor = (index: number) => {
     if (status === 'idle')
-      return { label: language === 'zh' ? (index === 2 ? '等待' : '待命') : (index === 2 ? 'Waiting' : 'Ready'), tone: 'off' } as const;
+      return {
+        label:
+          language === 'zh'
+            ? index === 2
+              ? '等待'
+              : '待命'
+            : index === 2
+              ? 'Waiting'
+              : 'Ready',
+        tone: 'off',
+      } as const;
     if (status === 'running') {
-      if (index === 0) return { label: language === 'zh' ? '完成' : 'Done', tone: 'done' } as const;
-      if (index === 1) return { label: language === 'zh' ? '处理中' : 'Running', tone: 'active' } as const;
-      return { label: language === 'zh' ? '等待' : 'Waiting', tone: 'off' } as const;
+      if (index === 0)
+        return {
+          label: language === 'zh' ? '完成' : 'Done',
+          tone: 'done',
+        } as const;
+      if (index === 1)
+        return {
+          label: language === 'zh' ? '处理中' : 'Running',
+          tone: 'active',
+        } as const;
+      return {
+        label: language === 'zh' ? '等待' : 'Waiting',
+        tone: 'off',
+      } as const;
     }
-    if (status === 'success') return { label: language === 'zh' ? '完成' : 'Done', tone: 'done' } as const;
-    if (index < 2) return { label: language === 'zh' ? '完成' : 'Done', tone: 'done' } as const;
-    return { label: language === 'zh' ? '错误' : 'Error', tone: 'error' } as const;
+    if (status === 'success')
+      return {
+        label: language === 'zh' ? '完成' : 'Done',
+        tone: 'done',
+      } as const;
+    if (index < 2)
+      return {
+        label: language === 'zh' ? '完成' : 'Done',
+        tone: 'done',
+      } as const;
+    return {
+      label: language === 'zh' ? '错误' : 'Error',
+      tone: 'error',
+    } as const;
   };
 
   return (
     <div
       className="absolute bottom-6 left-7 z-10 flex overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)] shadow-[var(--shadow)]"
-      aria-label={language === 'zh' ? '任务阶段指示灯' : 'Task stage indicators'}
+      aria-label={
+        language === 'zh' ? '任务阶段指示灯' : 'Task stage indicators'
+      }
     >
       {steps.map((step, index) => {
         const state = stateFor(index);
@@ -986,6 +1250,9 @@ type SpatialCommandPanelProps = {
   setPrompt: (value: string | ((current: string) => string)) => void;
   safeMode: boolean;
   language: Language;
+  models: DesktopModel[];
+  loadedModelId?: string;
+  modelDirectory: string;
   onLoadModel: (modelId: string) => void;
 };
 
@@ -993,20 +1260,15 @@ function SpatialCommandPanel({
   setPrompt,
   safeMode,
   language,
+  models,
+  loadedModelId,
+  modelDirectory,
   onLoadModel,
 }: SpatialCommandPanelProps) {
-  const [activeModelId, setActiveModelId] = useState('excavator');
-  const [loadedModelId, setLoadedModelId] = useState('excavator');
-  const models = [
-    {
-      id: 'excavator',
-      name: language === 'zh' ? '工业挖掘机' : 'Industrial Excavator',
-      file: 'Excavator.3dm',
-      format: 'Rhino 3DM',
-      objectCount: 48,
-      layerCount: 6,
-    },
-  ];
+  const [activeModelId, setActiveModelId] = useState('');
+  const selectedModelId = models.some((model) => model.id === activeModelId)
+    ? activeModelId
+    : (loadedModelId ?? models[0]?.id ?? '');
   const [parameters, setParameters] = useState({
     boom: '12',
     arm: '-8',
@@ -1015,21 +1277,22 @@ function SpatialCommandPanel({
     track: '1850',
     scale: '100',
   });
-  const relations = language === 'zh'
-    ? [
-        '将动臂绕主铰接轴向上旋转 12°。',
-        '让斗杆末端与铲斗销轴保持同轴。',
-        '保持左右履带关于车身中心面对称。',
-        '将驾驶室约束在回转平台上方。',
-        '锁定铲斗、斗杆与液压连杆的连接关系。',
-      ]
-    : [
-        'Rotate the boom 12° upward around the main pivot.',
-        'Keep the arm end coaxial with the bucket pin.',
-        'Keep both tracks symmetric about the body center plane.',
-        'Constrain the cab above the rotating platform.',
-        'Lock the bucket, arm, and hydraulic linkage connections.',
-      ];
+  const relations =
+    language === 'zh'
+      ? [
+          '将动臂绕主铰接轴向上旋转 12°。',
+          '让斗杆末端与铲斗销轴保持同轴。',
+          '保持左右履带关于车身中心面对称。',
+          '将驾驶室约束在回转平台上方。',
+          '锁定铲斗、斗杆与液压连杆的连接关系。',
+        ]
+      : [
+          'Rotate the boom 12° upward around the main pivot.',
+          'Keep the arm end coaxial with the bucket pin.',
+          'Keep both tracks symmetric about the body center plane.',
+          'Constrain the cab above the rotating platform.',
+          'Lock the bucket, arm, and hydraulic linkage connections.',
+        ];
 
   const insertText = (text: string) => {
     setPrompt((current) =>
@@ -1046,8 +1309,8 @@ function SpatialCommandPanel({
   };
 
   const loadSelectedModel = () => {
-    setLoadedModelId(activeModelId);
-    onLoadModel(activeModelId);
+    if (!selectedModelId) return;
+    onLoadModel(selectedModelId);
   };
 
   return (
@@ -1059,7 +1322,9 @@ function SpatialCommandPanel({
         <p className="font-mono text-xs tracking-[0.16em] text-[var(--signal)]">
           {language === 'zh' ? '空间指令' : 'Spatial Command'}
         </p>
-        <span className={`size-1.5 rounded-full ${safeMode ? 'bg-[var(--signal)]' : 'bg-[#c68a45]'}`} />
+        <span
+          className={`size-1.5 rounded-full ${safeMode ? 'bg-[var(--signal)]' : 'bg-[#c68a45]'}`}
+        />
       </div>
 
       <Tabs defaultValue="object" className="min-h-0 flex-1 gap-0">
@@ -1089,53 +1354,86 @@ function SpatialCommandPanel({
 
         <TabsContent value="object" className="m-0 min-h-0 overflow-y-auto p-3">
           <div className="border border-[var(--line)] bg-[var(--workspace)]">
-            {models.map((model) => {
-              const active = activeModelId === model.id;
-              const loaded = loadedModelId === model.id;
-              return (
-                <button
-                  key={model.id}
-                  type="button"
-                  onClick={() => setActiveModelId(model.id)}
-                  aria-pressed={active}
-                  className={`flex w-full items-start gap-3 p-3 text-left transition-colors ${active ? 'bg-[var(--signal-soft)] shadow-[inset_3px_0_0_var(--signal)]' : 'hover:bg-[var(--raised)]'}`}
-                >
-                  <span className={`grid size-9 shrink-0 place-items-center border ${active ? 'border-[var(--signal)] text-[var(--signal)]' : 'border-[var(--line)] text-[var(--muted-text)]'}`}>
-                    <Cuboid className="size-4" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center justify-between gap-2">
-                      <span className="truncate text-sm font-medium text-[var(--text)]">{model.name}</span>
-                      {loaded ? (
-                        <span className="flex shrink-0 items-center gap-1 text-[10px] text-[var(--signal)]">
-                          <span className="size-1.5 rounded-full bg-[var(--signal)]" />
-                          {language === 'zh' ? '已载入' : 'Loaded'}
+            {models.length ? (
+              models.map((model) => {
+                const active = selectedModelId === model.id;
+                const loaded = loadedModelId === model.id;
+                return (
+                  <button
+                    key={model.id}
+                    type="button"
+                    onClick={() => setActiveModelId(model.id)}
+                    aria-pressed={active}
+                    className={`flex w-full items-start gap-3 p-3 text-left transition-colors ${active ? 'bg-[var(--signal-soft)] shadow-[inset_3px_0_0_var(--signal)]' : 'hover:bg-[var(--raised)]'}`}
+                  >
+                    <span
+                      className={`grid size-9 shrink-0 place-items-center border ${active ? 'border-[var(--signal)] text-[var(--signal)]' : 'border-[var(--line)] text-[var(--muted-text)]'}`}
+                    >
+                      <Cuboid className="size-4" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="truncate text-sm font-medium text-[var(--text)]">
+                          {language === 'zh' ? model.nameZh : model.name}
                         </span>
-                      ) : null}
+                        {loaded ? (
+                          <span className="flex shrink-0 items-center gap-1 text-[10px] text-[var(--signal)]">
+                            <span className="size-1.5 rounded-full bg-[var(--signal)]" />
+                            {language === 'zh' ? '已载入' : 'Loaded'}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="mt-1 block truncate font-mono text-[10px] text-[var(--muted-text)]">
+                        {model.file}
+                      </span>
+                      <span className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[var(--soft-text)]">
+                        <span>{model.format}</span>
+                        {model.objectCount !== undefined ? (
+                          <span>
+                            {language === 'zh'
+                              ? `${model.objectCount} 个对象`
+                              : `${model.objectCount} objects`}
+                          </span>
+                        ) : null}
+                        {model.layerCount !== undefined ? (
+                          <span>
+                            {language === 'zh'
+                              ? `${model.layerCount} 个图层`
+                              : `${model.layerCount} layers`}
+                          </span>
+                        ) : null}
+                      </span>
                     </span>
-                    <span className="mt-1 block truncate font-mono text-[10px] text-[var(--muted-text)]">{model.file}</span>
-                    <span className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[var(--soft-text)]">
-                      <span>{model.format}</span>
-                      <span>{language === 'zh' ? `${model.objectCount} 个对象` : `${model.objectCount} objects`}</span>
-                      <span>{language === 'zh' ? `${model.layerCount} 个图层` : `${model.layerCount} layers`}</span>
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
+                  </button>
+                );
+              })
+            ) : (
+              <p className="p-4 text-xs leading-5 text-[var(--muted-text)]">
+                {language === 'zh'
+                  ? '目录中没有可读取的 3DM 模型。'
+                  : 'No readable 3DM models were found.'}
+              </p>
+            )}
           </div>
           <Button
             type="button"
             onClick={loadSelectedModel}
+            disabled={!selectedModelId}
             className="mt-2 h-10 w-full rounded-none bg-[var(--signal)] text-xs text-[var(--primary-foreground)]"
           >
             <Cuboid className="size-4" />
             {language === 'zh'
-              ? loadedModelId === activeModelId ? '重新加载模型' : '加载所选模型'
-              : loadedModelId === activeModelId ? 'Reload Model' : 'Load Selected Model'}
+              ? loadedModelId === selectedModelId
+                ? '重新加载模型'
+                : '加载所选模型'
+              : loadedModelId === selectedModelId
+                ? 'Reload Model'
+                : 'Load Selected Model'}
           </Button>
           <p className="mt-3 text-[10px] leading-5 text-[var(--soft-text)]">
-            {language === 'zh' ? '模型目录：public/models' : 'Model directory: public/models'}
+            {language === 'zh'
+              ? `模型目录：${modelDirectory || '正在读取…'}`
+              : `Model directory: ${modelDirectory || 'Loading…'}`}
           </p>
         </TabsContent>
 
@@ -1144,7 +1442,9 @@ function SpatialCommandPanel({
           className="m-0 min-h-0 overflow-y-auto p-4"
         >
           <p className="mb-4 text-xs leading-5 text-[var(--muted-text)]">
-            {language === 'zh' ? '定义构件尺寸和特征。' : 'Define part dimensions and features.'}
+            {language === 'zh'
+              ? '定义构件尺寸和特征。'
+              : 'Define part dimensions and features.'}
           </p>
           <div className="grid grid-cols-2 gap-3">
             <ParameterField
@@ -1201,7 +1501,9 @@ function SpatialCommandPanel({
 
         <TabsContent value="space" className="m-0 min-h-0 overflow-y-auto p-4">
           <p className="mb-3 text-xs leading-5 text-[var(--muted-text)]">
-            {language === 'zh' ? '选择关系并组合空间指令。' : 'Select relations to compose a spatial command.'}
+            {language === 'zh'
+              ? '选择关系并组合空间指令。'
+              : 'Select relations to compose a spatial command.'}
           </p>
           <div className="space-y-2">
             {relations.map((relation) => (
@@ -1225,12 +1527,13 @@ function SpatialCommandPanel({
               {language === 'zh' ? '方向 / 向上' : 'Direction / Up'}
             </span>
             <span className="bg-[var(--panel)] p-2 text-[var(--soft-text)]">
-              {language === 'zh' ? '约束 / 保持关联' : 'Constraint / Preserve links'}
+              {language === 'zh'
+                ? '约束 / 保持关联'
+                : 'Constraint / Preserve links'}
             </span>
           </div>
         </TabsContent>
       </Tabs>
-
     </aside>
   );
 }
@@ -1264,12 +1567,20 @@ function ChatSidebar({
 }: ChatSidebarProps) {
   const statusLabel =
     taskStatus === 'running'
-      ? language === 'zh' ? '正在处理模型指令' : 'Processing model command'
+      ? language === 'zh'
+        ? '正在处理模型指令'
+        : 'Processing model command'
       : taskStatus === 'success'
-        ? language === 'zh' ? '任务已进入安全队列' : 'Task added to safe queue'
+        ? language === 'zh'
+          ? '任务已进入安全队列'
+          : 'Task added to safe queue'
         : taskStatus === 'error'
-          ? language === 'zh' ? '任务需要检查' : 'Task needs review'
-          : language === 'zh' ? '等待你的指令' : 'Waiting for your command';
+          ? language === 'zh'
+            ? '任务需要检查'
+            : 'Task needs review'
+          : language === 'zh'
+            ? '等待你的指令'
+            : 'Waiting for your command';
 
   return (
     <aside
@@ -1278,28 +1589,52 @@ function ChatSidebar({
     >
       <div className="flex h-12 items-center border-b border-[var(--line)] px-4">
         <div className="flex items-center justify-between gap-3">
-          <p className="font-mono text-xs tracking-[0.16em] text-[var(--signal)]">{language === 'zh' ? '智能对话' : 'AI Dialogue'}</p>
-          <span className={`size-2 rounded-full ${running ? 'animate-pulse bg-[var(--signal)]' : 'bg-[var(--soft-text)]'}`} />
+          <p className="font-mono text-xs tracking-[0.16em] text-[var(--signal)]">
+            {language === 'zh' ? '智能对话' : 'AI Dialogue'}
+          </p>
+          <span
+            className={`size-2 rounded-full ${running ? 'animate-pulse bg-[var(--signal)]' : 'bg-[var(--soft-text)]'}`}
+          />
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3" aria-live="polite">
+      <div
+        className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3"
+        aria-live="polite"
+      >
         <div className="max-w-[92%] rounded-xl rounded-tl-sm border border-[var(--line)] bg-[var(--raised)] px-3.5 py-3 text-sm leading-6 text-[var(--text)]">
-          <p>{language === 'zh' ? '工业挖掘机模型已载入。你可以直接描述要旋转、约束或调整的部件。' : 'The excavator model is loaded. Describe the part you want to rotate, constrain, or adjust.'}</p>
-          <p className="mt-2 font-mono text-[10px] text-[var(--soft-text)]">{language === 'zh' ? '48 个对象' : '48 Objects'}</p>
+          <p>
+            {language === 'zh'
+              ? '工业挖掘机模型已载入。你可以直接描述要旋转、约束或调整的部件。'
+              : 'The excavator model is loaded. Describe the part you want to rotate, constrain, or adjust.'}
+          </p>
+          <p className="mt-2 font-mono text-[10px] text-[var(--soft-text)]">
+            {language === 'zh' ? '48 个对象' : '48 Objects'}
+          </p>
         </div>
 
         <div className="ml-auto max-w-[92%] rounded-xl rounded-tr-sm bg-[var(--signal-soft)] px-3.5 py-3 text-sm leading-6 text-[var(--text)]">
-          {language === 'zh' ? '当前目标：' : 'Current target: '}{targets}
+          {language === 'zh' ? '当前目标：' : 'Current target: '}
+          {targets}
         </div>
 
         <div className="mt-auto rounded-xl border border-[var(--line)] bg-[var(--workspace)] p-3">
           <div className="flex items-center justify-between gap-3 font-mono text-[10px] text-[var(--soft-text)]">
             <span>{statusLabel}</span>
-            <span>{language === 'zh' ? `安全 / ${safeMode ? '开启' : '关闭'}` : `Safe / ${safeMode ? 'On' : 'Off'}`}</span>
+            <span>
+              {language === 'zh'
+                ? `安全 / ${safeMode ? '开启' : '关闭'}`
+                : `Safe / ${safeMode ? 'On' : 'Off'}`}
+            </span>
           </div>
-          <p className={`mt-2 text-xs leading-5 ${taskStatus === 'error' ? 'text-[var(--danger)]' : 'text-[var(--muted-text)]'}`}>{latestLog}</p>
-          <p className="mt-2 truncate font-mono text-[9px] text-[var(--soft-text)]">{language === 'zh' ? '任务' : 'Job'} / {jobId}</p>
+          <p
+            className={`mt-2 text-xs leading-5 ${taskStatus === 'error' ? 'text-[var(--danger)]' : 'text-[var(--muted-text)]'}`}
+          >
+            {latestLog}
+          </p>
+          <p className="mt-2 truncate font-mono text-[9px] text-[var(--soft-text)]">
+            {language === 'zh' ? '任务' : 'Job'} / {jobId}
+          </p>
         </div>
       </div>
 
@@ -1307,14 +1642,20 @@ function ChatSidebar({
         <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] px-4 py-2 font-mono text-[10px] text-[var(--soft-text)]">
           <span className="flex min-w-0 items-center gap-2">
             <Command className="size-3.5 shrink-0 text-[var(--signal)]" />
-            <span className="truncate">{language === 'zh' ? '发送到' : 'Send to'} / {targets}</span>
+            <span className="truncate">
+              {language === 'zh' ? '发送到' : 'Send to'} / {targets}
+            </span>
           </span>
         </div>
         <Textarea
           value={prompt}
           onChange={(event) => setPrompt(event.target.value)}
           className="min-h-32 resize-none rounded-none border-0 bg-[var(--workspace)] px-4 py-3 text-sm leading-6 text-[var(--text)] shadow-none focus-visible:ring-0"
-          placeholder={language === 'zh' ? '描述你希望创建或修改的模型……' : 'Describe the model you want to create or modify…'}
+          placeholder={
+            language === 'zh'
+              ? '描述你希望创建或修改的模型……'
+              : 'Describe the model you want to create or modify…'
+          }
         />
         <div className="border-t border-[var(--line)] p-3">
           <Button
@@ -1324,8 +1665,12 @@ function ChatSidebar({
           >
             <Play className="size-4 fill-current" />
             {language === 'zh'
-              ? running ? '正在解析空间关系' : '提交空间指令'
-              : running ? 'Parsing spatial relations' : 'Submit command'}
+              ? running
+                ? '正在解析空间关系'
+                : '提交空间指令'
+              : running
+                ? 'Parsing spatial relations'
+                : 'Submit command'}
           </Button>
         </div>
       </div>
