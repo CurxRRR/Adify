@@ -101,6 +101,7 @@ export default function Home() {
   const [modelRevision, setModelRevision] = useState(0);
   const [models, setModels] = useState<DesktopModel[]>([]);
   const [loadedModel, setLoadedModel] = useState<DesktopModel | null>(null);
+  const [loadedModels, setLoadedModels] = useState<DesktopModel[]>([]);
   const [modelDirectory, setModelDirectory] = useState('');
   const [launchingApps, setLaunchingApps] = useState<string[]>([]);
   const [bridgeOnline, setBridgeOnline] = useState(false);
@@ -117,6 +118,18 @@ export default function Home() {
         ...statuses.find((status) => status.id === app.id),
       })),
     [statuses],
+  );
+  const loadedModelFiles = useMemo(
+    () => loadedModels.map((model) => model.file),
+    [loadedModels],
+  );
+  const loadedObjectCount = useMemo(
+    () =>
+      loadedModels.reduce(
+        (total, model) => total + (model.objectCount ?? 0),
+        0,
+      ),
+    [loadedModels],
   );
 
   const addLog = useCallback((tone: LogEntry['tone'], text: string) => {
@@ -256,11 +269,12 @@ export default function Home() {
       .then((result) => {
         setModels(result.models);
         setModelDirectory(result.directory);
-        setLoadedModel(
+        const initialModel =
           result.models.find((model) => model.file === 'Excavator.3dm') ??
             result.models[0] ??
-            null,
-        );
+            null;
+        setLoadedModel(initialModel);
+        setLoadedModels(initialModel ? [initialModel] : []);
       })
       .catch(() => {
         setModels([]);
@@ -478,7 +492,7 @@ export default function Home() {
             theme={theme}
             language={language}
             modelRevision={modelRevision}
-            modelFile={loadedModel?.file}
+            modelFiles={loadedModelFiles}
             model={loadedModel}
             launchApp={launchApp}
             launchingApps={launchingApps}
@@ -490,12 +504,19 @@ export default function Home() {
           safeMode={safeMode}
           language={language}
           models={models}
-          loadedModelId={loadedModel?.id}
+          loadedModelIds={loadedModels.map((model) => model.id)}
           modelDirectory={modelDirectory}
           onLoadModel={(modelId) => {
             const model = models.find((item) => item.id === modelId);
             if (!model) return;
             setLoadedModel(model);
+            setLoadedModels([model]);
+            setModelRevision((current) => current + 1);
+          }}
+          onLoadAllModels={() => {
+            if (!models.length) return;
+            setLoadedModels(models);
+            setLoadedModel((current) => current ?? models[0] ?? null);
             setModelRevision((current) => current + 1);
           }}
         />
@@ -512,6 +533,8 @@ export default function Home() {
           latestLog={logs.at(-1)?.text || '等待空间指令'}
           taskStatus={taskStatus}
           language={language}
+          modelCount={loadedModels.length}
+          objectCount={loadedObjectCount}
         />
       </div>
     </main>
@@ -537,7 +560,7 @@ type ModelPreviewProps = {
   theme: 'dark' | 'light';
   language: Language;
   modelRevision: number;
-  modelFile?: string;
+  modelFiles: string[];
   model: DesktopModel | null;
   launchApp: (appId: 'rhino' | 'blender') => void;
   launchingApps: string[];
@@ -553,7 +576,7 @@ function ModelPreview({
   theme,
   language,
   modelRevision,
-  modelFile,
+  modelFiles,
   model,
   launchApp,
   launchingApps,
@@ -723,7 +746,7 @@ function ModelPreview({
           cameraView={activeView.direction}
           theme={theme}
           language={language}
-          modelFile={modelFile}
+          modelFiles={modelFiles}
           modelRevision={modelRevision}
         />
       </div>
@@ -751,7 +774,7 @@ function ModelPreview({
                   view={item.direction}
                   active={active}
                   theme={theme}
-                  modelFile={modelFile}
+                  modelFiles={modelFiles}
                   modelRevision={modelRevision}
                 />
                 <span className="absolute top-0 left-0 z-10 flex max-w-full items-center gap-1 border-r border-b border-[var(--signal)] bg-[var(--signal)] px-[2px] py-[1px] text-[var(--primary-foreground)]">
@@ -829,13 +852,13 @@ function ModelPreview({
       <div className="pointer-events-none absolute top-24 left-7 z-10 font-mono text-[10px] leading-5 text-[var(--soft-text)]">
         <p>
           {language === 'zh'
-            ? `对象 / ${model?.nameZh ?? '正在读取'}`
-            : `Object / ${model?.name ?? 'Loading'}`}
+            ? `对象 / ${modelFiles.length > 1 ? `全部模型（${modelFiles.length}）` : (model?.nameZh ?? '正在读取')}`
+            : `Object / ${modelFiles.length > 1 ? `All Models (${modelFiles.length})` : (model?.name ?? 'Loading')}`}
         </p>
         <p>
           {language === 'zh'
-            ? `文件 / ${model?.file ?? '—'}`
-            : `File / ${model?.file ?? '—'}`}
+            ? `文件 / ${modelFiles.length > 1 ? `${modelFiles.length} 个 3DM · 自动排布` : (model?.file ?? '—')}`
+            : `File / ${modelFiles.length > 1 ? `${modelFiles.length} 3DM files · Auto Layout` : (model?.file ?? '—')}`}
         </p>
         <p>
           {language === 'zh'
@@ -905,7 +928,7 @@ function loadRhinoModel(fileName: string, revision: number) {
 type RhinoModelCanvasProps = {
   cameraView: CameraView;
   theme: 'dark' | 'light';
-  modelFile?: string;
+  modelFiles: string[];
   modelRevision?: number;
   interactive?: boolean;
   active?: boolean;
@@ -915,7 +938,7 @@ type RhinoModelCanvasProps = {
 function RhinoModelCanvas({
   cameraView,
   theme,
-  modelFile,
+  modelFiles,
   modelRevision = 0,
   interactive = false,
   active = false,
@@ -927,7 +950,7 @@ function RhinoModelCanvas({
 
   useEffect(() => {
     const container = mountRef.current;
-    if (!container || smokeTest || !modelFile) return;
+    if (!container || smokeTest || !modelFiles.length) return;
 
     let renderer: THREE.WebGLRenderer;
     try {
@@ -986,7 +1009,6 @@ function RhinoModelCanvas({
 
     const render = () => renderer.render(scene, camera);
     const fitCamera = (model: THREE.Object3D) => {
-      model.rotation.x = -Math.PI / 2;
       model.updateMatrixWorld(true);
       const initialBox = new THREE.Box3().setFromObject(model);
       const center = initialBox.getCenter(new THREE.Vector3());
@@ -1030,10 +1052,56 @@ function RhinoModelCanvas({
       }
     };
 
-    void loadRhinoModel(modelFile, modelRevision)
-      .then((source) => {
+    void Promise.all(
+      modelFiles.map((fileName) => loadRhinoModel(fileName, modelRevision)),
+    )
+      .then((sources) => {
         if (cancelled) return;
-        const model = source.clone(true);
+        const model = new THREE.Group();
+        const preparedModels = sources.map((source) => {
+          const object = source.clone(true);
+          object.rotation.x = -Math.PI / 2;
+          object.updateMatrixWorld(true);
+          const initialBounds = new THREE.Box3().setFromObject(object);
+          const center = initialBounds.getCenter(new THREE.Vector3());
+          object.position.sub(center);
+          object.updateMatrixWorld(true);
+          const size = new THREE.Box3()
+            .setFromObject(object)
+            .getSize(new THREE.Vector3());
+          model.add(object);
+          return { object, size };
+        });
+
+        if (preparedModels.length > 1) {
+          preparedModels.forEach(({ object, size }) => {
+            const longestSide = Math.max(size.x, size.y, size.z, 1);
+            const previewScale = 1 / longestSide;
+            object.scale.multiplyScalar(previewScale);
+            object.updateMatrixWorld(true);
+            const normalizedBounds = new THREE.Box3().setFromObject(object);
+            object.position.sub(
+              normalizedBounds.getCenter(new THREE.Vector3()),
+            );
+            size.copy(normalizedBounds.getSize(new THREE.Vector3()));
+          });
+          model.updateMatrixWorld(true);
+          const widestModel = Math.max(
+            ...preparedModels.map(({ size }) => size.x),
+            1,
+          );
+          const gap = widestModel * 0.18;
+          const totalWidth =
+            preparedModels.reduce((total, { size }) => total + size.x, 0) +
+            gap * (preparedModels.length - 1);
+          let cursor = -totalWidth / 2;
+          preparedModels.forEach(({ object, size }) => {
+            object.position.x += cursor + size.x / 2;
+            cursor += size.x + gap;
+          });
+          model.updateMatrixWorld(true);
+        }
+
         const meshes: THREE.Mesh[] = [];
         model.traverse((object) => {
           if (object instanceof THREE.Mesh) {
@@ -1152,7 +1220,7 @@ function RhinoModelCanvas({
     active,
     cameraView,
     interactive,
-    modelFile,
+    modelFiles,
     modelRevision,
     smokeTest,
     theme,
@@ -1162,13 +1230,13 @@ function RhinoModelCanvas({
     <div
       ref={mountRef}
       data-interactive-model={interactive || undefined}
-      data-model-source={modelFile}
+      data-model-source={modelFiles.join(',')}
       className={`relative size-full overflow-hidden ${interactive ? 'cursor-grab active:cursor-grabbing' : 'pointer-events-none'}`}
       aria-label={
         interactive
           ? language === 'zh'
-            ? `可旋转的 Rhino 模型 ${modelFile ?? ''}，拖动旋转，滚轮缩放`
-            : `Rotatable Rhino model ${modelFile ?? ''}. Drag to orbit and scroll to zoom.`
+            ? `可旋转的 Rhino 模型，共 ${modelFiles.length} 个，拖动旋转，滚轮缩放`
+            : `${modelFiles.length} rotatable Rhino model${modelFiles.length === 1 ? '' : 's'}. Drag to orbit and scroll to zoom.`
           : undefined
       }
     >
@@ -1233,13 +1301,13 @@ function InteractiveModel({
   cameraView,
   theme,
   language,
-  modelFile,
+  modelFiles,
   modelRevision,
 }: {
   cameraView: CameraView;
   theme: 'dark' | 'light';
   language: Language;
-  modelFile?: string;
+  modelFiles: string[];
   modelRevision: number;
 }) {
   return (
@@ -1247,7 +1315,7 @@ function InteractiveModel({
       cameraView={cameraView}
       theme={theme}
       language={language}
-      modelFile={modelFile}
+      modelFiles={modelFiles}
       modelRevision={modelRevision}
       interactive
     />
@@ -1258,13 +1326,13 @@ function ViewThumbnail({
   view,
   active,
   theme,
-  modelFile,
+  modelFiles,
   modelRevision,
 }: {
   view: CameraView;
   active: boolean;
   theme: 'dark' | 'light';
-  modelFile?: string;
+  modelFiles: string[];
   modelRevision: number;
 }) {
   return (
@@ -1276,7 +1344,7 @@ function ViewThumbnail({
       <RhinoModelCanvas
         cameraView={view}
         theme={theme}
-        modelFile={modelFile}
+        modelFiles={modelFiles}
         modelRevision={modelRevision}
         active={active}
       />
@@ -1392,9 +1460,10 @@ type SpatialCommandPanelProps = {
   safeMode: boolean;
   language: Language;
   models: DesktopModel[];
-  loadedModelId?: string;
+  loadedModelIds: string[];
   modelDirectory: string;
   onLoadModel: (modelId: string) => void;
+  onLoadAllModels: () => void;
 };
 
 function SpatialCommandPanel({
@@ -1402,14 +1471,17 @@ function SpatialCommandPanel({
   safeMode,
   language,
   models,
-  loadedModelId,
+  loadedModelIds,
   modelDirectory,
   onLoadModel,
+  onLoadAllModels,
 }: SpatialCommandPanelProps) {
   const [activeModelId, setActiveModelId] = useState('');
   const selectedModelId = models.some((model) => model.id === activeModelId)
     ? activeModelId
-    : (loadedModelId ?? models[0]?.id ?? '');
+    : (loadedModelIds[0] ?? models[0]?.id ?? '');
+  const allModelsLoaded =
+    models.length > 0 && models.every((model) => loadedModelIds.includes(model.id));
   const [parameters, setParameters] = useState({
     boom: '12',
     arm: '-8',
@@ -1498,7 +1570,7 @@ function SpatialCommandPanel({
             {models.length ? (
               models.map((model) => {
                 const active = selectedModelId === model.id;
-                const loaded = loadedModelId === model.id;
+                const loaded = loadedModelIds.includes(model.id);
                 return (
                   <button
                     key={model.id}
@@ -1556,21 +1628,41 @@ function SpatialCommandPanel({
               </p>
             )}
           </div>
-          <Button
-            type="button"
-            onClick={loadSelectedModel}
-            disabled={!selectedModelId}
-            className="mt-2 h-10 w-full rounded-none bg-[var(--signal)] text-xs text-[var(--primary-foreground)]"
-          >
-            <Cuboid className="size-4" />
-            {language === 'zh'
-              ? loadedModelId === selectedModelId
-                ? '重新加载模型'
-                : '加载所选模型'
-              : loadedModelId === selectedModelId
-                ? 'Reload Model'
-                : 'Load Selected Model'}
-          </Button>
+          <div className="mt-2 grid grid-cols-2 gap-px bg-[var(--line)]">
+            <Button
+              type="button"
+              onClick={loadSelectedModel}
+              disabled={!selectedModelId}
+              className="h-10 rounded-none bg-[var(--signal)] px-2 text-xs text-[var(--primary-foreground)]"
+            >
+              <Cuboid className="size-4" />
+              {language === 'zh'
+                ? loadedModelIds.length === 1 &&
+                  loadedModelIds[0] === selectedModelId
+                  ? '重新加载所选'
+                  : '加载所选'
+                : loadedModelIds.length === 1 &&
+                    loadedModelIds[0] === selectedModelId
+                  ? 'Reload Selected'
+                  : 'Load Selected'}
+            </Button>
+            <Button
+              type="button"
+              onClick={onLoadAllModels}
+              disabled={!models.length}
+              variant="outline"
+              className="h-10 rounded-none border-0 bg-[var(--raised)] px-2 text-xs text-[var(--text)] hover:bg-[var(--signal-soft)]"
+            >
+              <Layers3 className="size-4" />
+              {language === 'zh'
+                ? allModelsLoaded
+                  ? '重新加载全部'
+                  : '加载全部'
+                : allModelsLoaded
+                  ? 'Reload All'
+                  : 'Load All'}
+            </Button>
+          </div>
           <p className="mt-3 text-[10px] leading-5 text-[var(--soft-text)]">
             {language === 'zh'
               ? `模型目录：${modelDirectory || '正在读取…'}`
@@ -1691,6 +1783,8 @@ type ChatSidebarProps = {
   latestLog: string;
   taskStatus: TaskStatus;
   language: Language;
+  modelCount: number;
+  objectCount: number;
 };
 
 function ChatSidebar({
@@ -1705,6 +1799,8 @@ function ChatSidebar({
   latestLog,
   taskStatus,
   language,
+  modelCount,
+  objectCount,
 }: ChatSidebarProps) {
   const statusLabel =
     taskStatus === 'running'
@@ -1746,11 +1842,13 @@ function ChatSidebar({
         <div className="max-w-[92%] rounded-xl rounded-tl-sm border border-[var(--line)] bg-[var(--raised)] px-3.5 py-3 text-sm leading-6 text-[var(--text)]">
           <p>
             {language === 'zh'
-              ? '我是阿迪。模型已载入，你可以直接描述要旋转、约束或调整的部件。'
-              : 'I am Adify. The model is loaded—describe the part you want to rotate, constrain, or adjust.'}
+              ? `我是阿迪。已载入 ${modelCount} 个模型，你可以直接描述要旋转、约束或调整的部件。`
+              : `I am Adify. ${modelCount} model${modelCount === 1 ? '' : 's'} loaded—describe the part you want to rotate, constrain, or adjust.`}
           </p>
           <p className="mt-2 font-mono text-[10px] text-[var(--soft-text)]">
-            {language === 'zh' ? '48 个对象' : '48 Objects'}
+            {language === 'zh'
+              ? `${objectCount} 个对象`
+              : `${objectCount} Objects`}
           </p>
         </div>
 
