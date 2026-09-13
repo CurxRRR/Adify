@@ -277,20 +277,21 @@ function ModelPreview({ taskStatus, apps, selected, toggleApp, safeMode, setSafe
         </div>
       </div>
 
-      <div className="absolute inset-0 right-40">
+      <div className="absolute inset-0 right-52">
         <InteractiveModel cameraView={view} theme={theme} />
       </div>
 
-      <div className="absolute inset-y-5 right-5 z-10 flex w-28 flex-col gap-2 border-l border-[var(--line)] pl-3" aria-label="模型观察角度">
+      <div className="absolute inset-y-5 right-5 z-10 flex w-40 flex-col gap-2 border-l border-[var(--line)] pl-3" aria-label="模型观察角度">
         <p className="mb-1 font-mono text-[10px] tracking-[0.14em] text-[var(--soft-text)]">CAMERA VIEWS</p>
         {views.map((item) => (
           <button
             key={item.id}
             onClick={() => setView(item.id)}
             aria-label={`切换到${item.name || '无名'}`}
-            className={`group relative h-24 overflow-hidden rounded-lg border text-left transition-colors ${view === item.id ? 'border-[var(--signal)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)] hover:bg-[var(--raised)]'}`}
+            className={`group relative h-32 overflow-hidden rounded-lg border text-left transition-colors ${view === item.id ? 'border-[var(--signal)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)] hover:bg-[var(--raised)]'}`}
           >
             <ViewThumbnail view={item.id} active={view === item.id} />
+            <span className="absolute top-2 right-2 rounded bg-[var(--raised)] px-1.5 py-0.5 font-mono text-[8px] text-[var(--soft-text)]">全部模型</span>
             <span className="absolute inset-x-2 bottom-2 flex items-end justify-between">
               <span className="min-w-0">
                 <span className="block font-mono text-[8px] tracking-wider text-[var(--soft-text)]">{item.number}</span>
@@ -311,7 +312,7 @@ function ModelPreview({ taskStatus, apps, selected, toggleApp, safeMode, setSafe
         <p>FEATURE / HOLE × 4</p>
         <p>FILLET / R3</p>
       </div>
-      <div className="pointer-events-none absolute right-40 bottom-6 z-10 text-right font-mono text-[10px] leading-5 text-[var(--soft-text)]">
+      <div className="pointer-events-none absolute right-52 bottom-6 z-10 text-right font-mono text-[10px] leading-5 text-[var(--soft-text)]">
         <p>100 × 60 × 20 mm</p>
         <p className={taskStatus === 'error' ? 'text-[var(--danger)]' : 'text-[var(--signal)]'}>
           {taskStatus === 'error' ? 'CHECK FAILED' : taskStatus === 'running' ? 'ANALYSING' : taskStatus === 'success' ? 'TASK STAGED' : 'GEOMETRY READY'}
@@ -493,10 +494,10 @@ function InteractiveModel({ cameraView, theme }: { cameraView: CameraView; theme
 }
 
 function ViewThumbnail({ view, active }: { view: CameraView; active: boolean }) {
-  const rotation = view === 'top' ? { x: -88, y: 0, scale: 0.23 } : view === 'right' ? { x: -4, y: 88, scale: 0.25 } : { x: -22, y: -32, scale: 0.24 };
+  const rotation = view === 'top' ? { x: -88, y: 0, scale: 0.31 } : view === 'right' ? { x: -4, y: 88, scale: 0.32 } : { x: -22, y: -32, scale: 0.28 };
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-0 h-[68px] overflow-hidden" aria-hidden="true">
+    <div className="pointer-events-none absolute inset-x-0 top-0 h-24 overflow-hidden" data-model-framing="fit-all" aria-hidden="true">
       <div className="model-grid absolute inset-0 opacity-50" />
       <div
         className="camera-model model-css-object absolute top-[45%] left-1/2 h-20 w-[280px]"
