@@ -16,7 +16,6 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Progress } from '@/components/ui/progress';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 
@@ -31,6 +30,7 @@ type AppState = 'connected' | 'offline' | 'setup';
 type AppStatus = { id: string; state: AppState; detail: string };
 type LogEntry = { time: string; tone: 'good' | 'warn' | 'active'; text: string };
 type ModelingJobInput = { prompt: string; targets: string[]; safeMode: boolean };
+type TaskStatus = 'idle' | 'running' | 'success' | 'error';
 type ModelContext = {
   registerTool: (tool: Record<string, unknown>, options?: { signal?: AbortSignal }) => void | Promise<void>;
 };
@@ -42,6 +42,7 @@ export default function Home() {
   const [safeMode, setSafeMode] = useState(true);
   const [prompt, setPrompt] = useState('创建一个 100 × 60 × 20 mm 的盒体，四角开直径 8 mm 的通孔，外边倒圆 3 mm。');
   const [running, setRunning] = useState(false);
+  const [taskStatus, setTaskStatus] = useState<TaskStatus>('idle');
   const [bridgeOnline, setBridgeOnline] = useState(false);
   const [statuses, setStatuses] = useState<AppStatus[]>([]);
   const [jobId, setJobId] = useState('尚未提交');
@@ -150,10 +151,13 @@ export default function Home() {
   const submit = async () => {
     if (!prompt.trim() || selected.length === 0) return;
     setRunning(true);
+    setTaskStatus('running');
     addLog('active', '正在验证建模指令…');
     try {
       await createJob({ prompt: prompt.trim(), targets: selected, safeMode });
+      setTaskStatus('success');
     } catch (error) {
+      setTaskStatus('error');
       addLog('warn', error instanceof Error ? error.message : '任务提交失败');
     } finally {
       setRunning(false);
@@ -226,37 +230,22 @@ export default function Home() {
             </div>
           </div>
 
-          <div className="grid min-h-[430px] flex-1 gap-3 lg:grid-cols-[minmax(0,1fr)_300px]">
-            <ModelPreview running={running} />
-
-            <div className="relative flex min-h-[300px] flex-col border border-white/10 bg-[#0b1015] shadow-[inset_0_1px_0_rgb(255_255_255/0.03)]">
-              <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
-                <div className="flex items-center gap-2 text-xs text-slate-500"><Command className="size-4 text-[#d7a15d]" />建模指令</div>
-                <span className="font-mono text-[11px] text-slate-600">UTF-8</span>
-              </div>
-              <Textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} className="min-h-[180px] flex-1 resize-none rounded-none border-0 bg-transparent p-4 text-[15px] leading-7 text-slate-200 shadow-none focus-visible:ring-0" placeholder="例如：做一个带 4 个沉头孔的铝合金安装板……" />
-              <div className="border-t border-white/[0.08] bg-black/20 p-3">
-                <p className="mb-3 truncate text-xs text-slate-500">目标：{selected.map((id) => apps.find((app) => app.id === id)?.name).join('、') || '尚未选择'}</p>
-                <Button onClick={submit} disabled={running || !prompt.trim() || selected.length === 0} className="h-10 w-full rounded-none bg-[#d7a15d] text-[#090a0b] hover:bg-[#e7b974]"><Play className="size-4 fill-current" />{running ? '正在提交' : '提交安全队列'}</Button>
-              </div>
-            </div>
+          <div className="min-h-[470px] flex-1">
+            <ModelPreview taskStatus={taskStatus} />
           </div>
 
-          <div className="mt-3 grid gap-3 md:grid-cols-3">
-            {[
-              ['01', '解析尺寸与特征', running ? '完成' : '待命'],
-              ['02', '生成软件指令', running ? '处理中' : '待命'],
-              ['03', '校验并执行', '等待'],
-            ].map(([number, title, status], index) => (
-              <div key={number} className={`border bg-white/[0.02] p-3 ${running && index < 2 ? 'border-[#d7a15d]/45' : 'border-white/[0.08]'}`}>
-                <div className="mb-2 flex items-center justify-between font-mono text-xs">
-                  <span className="text-slate-600">{number}</span>
-                  <span className={running && index < 2 ? 'text-[#d7a15d]' : 'text-slate-600'}>{status}</span>
-                </div>
-                <p className="text-sm text-slate-300">{title}</p>
-                {index === 1 && running ? <Progress value={58} className="mt-3 h-1 bg-white/10 [&_[data-slot=progress-indicator]]:bg-[#d7a15d]" /> : null}
+          <div className="mt-3 flex min-h-[104px] items-stretch border border-white/10 bg-[#0b1015] shadow-[inset_0_1px_0_rgb(255_255_255/0.03)]">
+            <div className="flex min-w-0 flex-1 flex-col">
+              <div className="flex h-8 items-center justify-between border-b border-white/[0.08] px-3">
+                <div className="flex items-center gap-2 font-mono text-[11px] text-slate-500"><Command className="size-3.5 text-[#d7a15d]" />建模指令</div>
+                <span className="truncate pl-4 font-mono text-[11px] text-slate-600">目标 / {selected.map((id) => apps.find((app) => app.id === id)?.name).join('、') || '尚未选择'}</span>
               </div>
-            ))}
+              <Textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} className="min-h-0 flex-1 resize-none rounded-none border-0 bg-transparent px-3 py-2 text-sm leading-6 text-slate-200 shadow-none focus-visible:ring-0" placeholder="描述你希望创建或修改的模型……" />
+            </div>
+            <div className="flex w-44 shrink-0 flex-col justify-between border-l border-white/[0.08] p-3">
+              <span className="font-mono text-[10px] text-slate-600">UTF-8 / SAFE QUEUE</span>
+              <Button onClick={submit} disabled={running || !prompt.trim() || selected.length === 0} className="h-10 w-full rounded-none bg-[#d7a15d] text-[#090a0b] hover:bg-[#e7b974]"><Play className="size-4 fill-current" />{running ? '正在提交' : '提交任务'}</Button>
+            </div>
           </div>
         </section>
 
@@ -286,8 +275,9 @@ export default function Home() {
   );
 }
 
-function ModelPreview({ running }: { running: boolean }) {
+function ModelPreview({ taskStatus }: { taskStatus: TaskStatus }) {
   const [view, setView] = useState<'perspective' | 'top' | 'exploded'>('perspective');
+  const running = taskStatus === 'running';
   const views = [
     { id: 'perspective' as const, label: '透视' },
     { id: 'top' as const, label: '顶视' },
@@ -295,7 +285,7 @@ function ModelPreview({ running }: { running: boolean }) {
   ];
 
   return (
-    <div className="relative min-h-[430px] overflow-hidden border border-white/10 bg-[#090d10]">
+    <div className="relative size-full min-h-[470px] overflow-hidden border border-white/10 bg-[#090d10]">
       <div className="flex h-11 items-center justify-between border-b border-white/[0.08] px-4">
         <div>
           <p className="font-mono text-xs tracking-[0.16em] text-[#d7a15d]">MODEL PREVIEW</p>
@@ -353,11 +343,50 @@ function ModelPreview({ running }: { running: boolean }) {
           <text x="28" y="116" fill="#66737d">FEATURE / HOLE × 4</text>
           <text x="28" y="134" fill="#66737d">FILLET / R3</text>
           <text x="412" y="306" fill="#66737d">VIEW / {view.toUpperCase()}</text>
-          <text x="412" y="324" fill={running ? '#d7a15d' : '#4ade80'}>{running ? 'ANALYSING' : 'GEOMETRY READY'}</text>
+          <text x="412" y="324" fill={taskStatus === 'error' ? '#fb7185' : running ? '#d7a15d' : '#4ade80'}>{taskStatus === 'error' ? 'CHECK FAILED' : running ? 'ANALYSING' : taskStatus === 'success' ? 'TASK STAGED' : 'GEOMETRY READY'}</text>
         </g>
       </svg>
 
       {running ? <div className="model-scan pointer-events-none absolute inset-x-0 top-11 h-px bg-[#d7a15d] shadow-[0_0_14px_#d7a15d]" /> : null}
+      <StatusLights status={taskStatus} />
+    </div>
+  );
+}
+
+function StatusLights({ status }: { status: TaskStatus }) {
+  const steps = [
+    { number: '01', title: '解析尺寸与特征' },
+    { number: '02', title: '生成软件指令' },
+    { number: '03', title: '校验并执行' },
+  ];
+
+  const stateFor = (index: number) => {
+    if (status === 'idle') return { label: index === 2 ? '等待' : '待命', tone: 'off' } as const;
+    if (status === 'running') {
+      if (index === 0) return { label: '完成', tone: 'done' } as const;
+      if (index === 1) return { label: '处理中', tone: 'active' } as const;
+      return { label: '等待', tone: 'off' } as const;
+    }
+    if (status === 'success') return { label: '完成', tone: 'done' } as const;
+    if (index < 2) return { label: '完成', tone: 'done' } as const;
+    return { label: '错误', tone: 'error' } as const;
+  };
+
+  return (
+    <div className="absolute right-4 bottom-4 flex border border-white/10 bg-[#080b0e]/94 shadow-xl backdrop-blur-sm" aria-label="任务阶段指示灯">
+      {steps.map((step, index) => {
+        const state = stateFor(index);
+        const lampClass = state.tone === 'done' ? 'bg-emerald-400 shadow-[0_0_10px_#34d399]' : state.tone === 'active' ? 'animate-pulse bg-[#d7a15d] shadow-[0_0_12px_#d7a15d]' : state.tone === 'error' ? 'bg-rose-400 shadow-[0_0_10px_#fb7185]' : 'bg-slate-700';
+        return (
+          <div key={step.number} className="flex min-w-[136px] items-center gap-2.5 border-r border-white/[0.08] px-3 py-2.5 last:border-r-0">
+            <span className={`size-2.5 shrink-0 rounded-full ${lampClass}`} />
+            <span className="min-w-0">
+              <span className="block font-mono text-[10px] tracking-[0.14em] text-slate-600">{step.number} / {state.label}</span>
+              <span className="mt-0.5 block truncate text-xs text-slate-300">{step.title}</span>
+            </span>
+          </div>
+        );
+      })}
     </div>
   );
 }

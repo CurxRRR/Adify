@@ -75,10 +75,11 @@ function createWindow() {
         const targetsReady = ['选择 Rhino', '选择 Blender', '选择 AutoCAD', '选择 SolidWorks'].every((label) => document.querySelector('[aria-label="' + label + '"]'));
         const promptReady = Boolean(document.querySelector('textarea')) && document.body.textContent.includes('告诉软件要建什么');
         const viewModesReady = ['透视', '顶视', '爆炸'].every((label) => findButton(label));
+        const indicatorReady = Boolean(document.querySelector('[aria-label="任务阶段指示灯"]'));
         findButton('爆炸')?.click();
         await wait(40);
         const explodedView = document.body.textContent.includes('VIEW / EXPLODED');
-        const submit = findButton('提交安全队列');
+        const submit = findButton('提交任务');
         submit?.click();
         await wait(80);
         const taskQueued = document.body.textContent.includes('已进入安全队列') || document.body.textContent.includes('正在验证建模指令');
@@ -90,6 +91,7 @@ function createWindow() {
           targetsReady,
           promptReady,
           viewModesReady,
+          indicatorReady,
           explodedView,
           taskQueued,
         };
