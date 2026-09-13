@@ -96,6 +96,7 @@ export default function Home() {
   );
   const [running, setRunning] = useState(false);
   const [taskStatus, setTaskStatus] = useState<TaskStatus>('idle');
+  const [modelRevision, setModelRevision] = useState(0);
   const [bridgeOnline, setBridgeOnline] = useState(false);
   const [statuses, setStatuses] = useState<AppStatus[]>([]);
   const [jobId, setJobId] = useState('尚未提交');
@@ -351,6 +352,7 @@ export default function Home() {
             setSafeMode={setSafeMode}
             theme={theme}
             language={language}
+            modelRevision={modelRevision}
           />
         </section>
 
@@ -358,6 +360,7 @@ export default function Home() {
           setPrompt={setPrompt}
           safeMode={safeMode}
           language={language}
+          onLoadModel={() => setModelRevision((current) => current + 1)}
         />
 
         <ChatSidebar
@@ -396,6 +399,7 @@ type ModelPreviewProps = {
   setSafeMode: (value: boolean) => void;
   theme: 'dark' | 'light';
   language: Language;
+  modelRevision: number;
 };
 
 function ModelPreview({
@@ -407,6 +411,7 @@ function ModelPreview({
   setSafeMode,
   theme,
   language,
+  modelRevision,
 }: ModelPreviewProps) {
   const [views, setViews] = useState<CameraPreset[]>([
     { id: 'view-01', direction: 'left', useDirectionName: true },
@@ -496,7 +501,7 @@ function ModelPreview({
       </div>
 
       <div className="absolute inset-0 right-40">
-        <InteractiveModel cameraView={activeView.direction} theme={theme} language={language} />
+        <InteractiveModel key={modelRevision} cameraView={activeView.direction} theme={theme} language={language} />
       </div>
 
       <div
@@ -981,14 +986,17 @@ type SpatialCommandPanelProps = {
   setPrompt: (value: string | ((current: string) => string)) => void;
   safeMode: boolean;
   language: Language;
+  onLoadModel: (modelId: string) => void;
 };
 
 function SpatialCommandPanel({
   setPrompt,
   safeMode,
   language,
+  onLoadModel,
 }: SpatialCommandPanelProps) {
   const [activeModelId, setActiveModelId] = useState('excavator');
+  const [loadedModelId, setLoadedModelId] = useState('excavator');
   const models = [
     {
       id: 'excavator',
@@ -1037,6 +1045,11 @@ function SpatialCommandPanel({
     );
   };
 
+  const loadSelectedModel = () => {
+    setLoadedModelId(activeModelId);
+    onLoadModel(activeModelId);
+  };
+
   return (
     <aside
       className="flex min-h-[700px] min-w-0 flex-col overflow-hidden border-b border-[var(--line)] bg-[var(--panel)] xl:border-r xl:border-b-0"
@@ -1056,19 +1069,19 @@ function SpatialCommandPanel({
         >
           <TabsTrigger
             value="object"
-            className="h-12 rounded-none px-1 text-xs text-[var(--muted-text)] data-active:text-[var(--signal)]"
+            className="h-12 rounded-none px-1 text-xs text-[var(--muted-text)] after:bg-[var(--signal)] group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-[2px] data-active:text-[var(--signal)]"
           >
             {language === 'zh' ? '01 模型' : '01 Models'}
           </TabsTrigger>
           <TabsTrigger
             value="parameters"
-            className="h-12 rounded-none px-1 text-xs text-[var(--muted-text)] data-active:text-[var(--signal)]"
+            className="h-12 rounded-none px-1 text-xs text-[var(--muted-text)] after:bg-[var(--signal)] group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-[2px] data-active:text-[var(--signal)]"
           >
             {language === 'zh' ? '02 构件' : '02 Parts'}
           </TabsTrigger>
           <TabsTrigger
             value="space"
-            className="h-12 rounded-none px-1 text-xs text-[var(--muted-text)] data-active:text-[var(--signal)]"
+            className="h-12 rounded-none px-1 text-xs text-[var(--muted-text)] after:bg-[var(--signal)] group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-[2px] data-active:text-[var(--signal)]"
           >
             {language === 'zh' ? '03 空间' : '03 Space'}
           </TabsTrigger>
@@ -1078,6 +1091,7 @@ function SpatialCommandPanel({
           <div className="border border-[var(--line)] bg-[var(--workspace)]">
             {models.map((model) => {
               const active = activeModelId === model.id;
+              const loaded = loadedModelId === model.id;
               return (
                 <button
                   key={model.id}
@@ -1092,10 +1106,12 @@ function SpatialCommandPanel({
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center justify-between gap-2">
                       <span className="truncate text-sm font-medium text-[var(--text)]">{model.name}</span>
-                      <span className="flex shrink-0 items-center gap-1 text-[10px] text-[var(--signal)]">
-                        <span className="size-1.5 rounded-full bg-[var(--signal)]" />
-                        {language === 'zh' ? '已载入' : 'Loaded'}
-                      </span>
+                      {loaded ? (
+                        <span className="flex shrink-0 items-center gap-1 text-[10px] text-[var(--signal)]">
+                          <span className="size-1.5 rounded-full bg-[var(--signal)]" />
+                          {language === 'zh' ? '已载入' : 'Loaded'}
+                        </span>
+                      ) : null}
                     </span>
                     <span className="mt-1 block truncate font-mono text-[10px] text-[var(--muted-text)]">{model.file}</span>
                     <span className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[var(--soft-text)]">
@@ -1108,6 +1124,16 @@ function SpatialCommandPanel({
               );
             })}
           </div>
+          <Button
+            type="button"
+            onClick={loadSelectedModel}
+            className="mt-2 h-10 w-full rounded-none bg-[var(--signal)] text-xs text-[var(--primary-foreground)]"
+          >
+            <Cuboid className="size-4" />
+            {language === 'zh'
+              ? loadedModelId === activeModelId ? '重新加载模型' : '加载所选模型'
+              : loadedModelId === activeModelId ? 'Reload Model' : 'Load Selected Model'}
+          </Button>
           <p className="mt-3 text-[10px] leading-5 text-[var(--soft-text)]">
             {language === 'zh' ? '模型目录：public/models' : 'Model directory: public/models'}
           </p>
