@@ -3,6 +3,12 @@ import net from 'node:net';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import { planModel } from './planner.mjs';
+import { runRhinoAgent } from './rhino-agent.mjs';
+import { runBlenderAgent } from './blender-agent.mjs';
+import { hasBlenderSession } from './blender-session.mjs';
+import { getRhinoSnapshot } from './rhino-snapshot.mjs';
+import { readLlmConfig } from './llm-config.mjs';
 
 const HOST = '127.0.0.1';
 const DEFAULT_PORT = Number(process.env.MODELING_BRIDGE_PORT || 8765);
@@ -12,12 +18,23 @@ const allowedOrigins = new Set([
 ]);
 
 const software = [
-  { id: 'rhino', name: 'Rhino', port: Number(process.env.RHINO_MCP_PORT || 1999), adapter: 'RhinoMCP' },
   { id: 'blender', name: 'Blender', port: Number(process.env.BLENDER_MCP_PORT || 9876), adapter: 'Blender MCP' },
   { id: 'autocad', name: 'AutoCAD', port: null, adapter: null },
   { id: 'solidworks', name: 'SolidWorks', port: null, adapter: null },
+  { id: 'rhino', name: 'Rhino', port: Number(process.env.RHINO_MCP_PORT || 1999), adapter: 'RhinoMCP' },
 ];
 const jobs = [];
+const jobControllers = new Map();
+const submissions = new Map();
+let activeRhinoJobId = null;
+let activeBlenderJobId = null;
+
+export function cancelJob(id) {
+  const controller = jobControllers.get(id);
+  if (!controller) return { cancelled: false };
+  controller.abort();
+  return { cancelled: true };
+}
 
 function probePort(port) {
   if (!port) return Promise.resolve(false);
@@ -41,17 +58,38 @@ export async function getStatuses() {
       if (!app.adapter) {
         return { ...app, state: 'setup', detail: '等待安装本机适配器' };
       }
-      const connected = await probePort(app.port);
+      const managedBlender = app.id === 'blender' && hasBlenderSession();
+      const connected = managedBlender || await probePort(app.port);
       return {
         ...app,
         state: connected ? 'connected' : 'offline',
-        detail: connected ? `${app.adapter} · 端口 ${app.port}` : `${app.adapter} 未启动 · 端口 ${app.port}`,
+        detail: managedBlender ? 'Blender MCP · 独立任务已连接' : connected ? `${app.adapter} · 端口 ${app.port}` : `${app.adapter} 未启动 · 端口 ${app.port}`,
       };
     }),
   );
 }
 
-export function createJob(input) {
+export async function createJob(input, options = {}) {
+  const requestId = input?.requestId;
+  if (requestId === undefined) return executeJob(input, options);
+  if (typeof requestId !== 'string' || !/^[a-zA-Z0-9-]{16,80}$/.test(requestId)) throw new Error('无效的任务请求编号');
+  const fingerprint = JSON.stringify([input.prompt, input.targets, input.safeMode !== false]);
+  const previous = submissions.get(requestId);
+  if (previous) {
+    if (previous.fingerprint !== fingerprint) throw new Error('同一任务请求编号不能用于不同指令');
+    return previous.promise;
+  }
+  const entry = { fingerprint, settled: false };
+  entry.promise = executeJob(input, options).finally(() => { entry.settled = true; });
+  submissions.set(requestId, entry);
+  for (const [id, submission] of submissions) {
+    if (submissions.size <= 100) break;
+    if (submission.settled) submissions.delete(id);
+  }
+  return entry.promise;
+}
+
+async function executeJob(input, { prepareRhino, prepareBlender, planner = planModel, rhinoAgent = runRhinoAgent, blenderAgent = runBlenderAgent } = {}) {
   const targets = Array.isArray(input?.targets) ? [...new Set(input.targets)] : [];
   const prompt = typeof input?.prompt === 'string' ? input.prompt.trim() : '';
   const allowedTargets = new Set(software.map((app) => app.id));
@@ -62,23 +100,94 @@ export function createJob(input) {
   if (!targets.length || targets.some((target) => !allowedTargets.has(target))) {
     throw new Error('请选择有效的目标软件');
   }
+  const liveRhino = targets.includes('rhino');
+  const liveBlender = targets.includes('blender');
+  if (liveBlender && targets.length !== 1) throw new Error('Blender 实时建模一次只能选择 Blender 一个软件');
+  if (liveBlender && activeBlenderJobId) throw new Error('Blender 正在执行其他任务，请等待完成或先停止');
+  if (liveBlender && !prepareBlender) throw new Error('Blender 自动建模需要从 Adify 桌面版启动');
+  if (liveRhino && targets.length !== 1) throw new Error('Rhino 实时建模一次只能选择 Rhino 一个软件');
+  if (liveRhino && activeRhinoJobId) throw new Error('Rhino 正在执行其他任务，请等待完成或先停止');
 
   const job = {
     id: `JOB-${randomUUID().slice(0, 8).toUpperCase()}`,
+    requestId: input.requestId,
     prompt,
     targets,
     safeMode: input.safeMode !== false,
-    status: 'staged',
+    status: 'planning',
     createdAt: new Date().toISOString(),
-    message: '任务已进入本地安全队列；需要接入 AI 规划器后才能向建模软件执行。',
+    message: 'AI 正在生成建模方案和代码。',
+    events: [],
   };
   jobs.push(job);
   if (jobs.length > 50) jobs.shift();
+  const controller = new AbortController();
+  jobControllers.set(job.id, controller);
+  if (liveRhino) activeRhinoJobId = job.id;
+  if (liveBlender) activeBlenderJobId = job.id;
+  const checkStopped = () => { if (controller.signal.aborted) throw new Error('已停止；已有对象和文件保留。'); };
+  try {
+    const usesDefaultAgent = liveBlender ? blenderAgent === runBlenderAgent : liveRhino ? rhinoAgent === runRhinoAgent : planner === planModel;
+    const config = usesDefaultAgent ? readLlmConfig() : undefined;
+    if (config && !config.apiKey) throw new Error('请在 .env.local 中配置 LLM_API_KEY');
+    if (liveBlender) {
+      job.status = 'running';
+      const emit = (event) => {
+        job.events.push({ ...event, sequence: job.events.length + 1, time: new Date().toISOString() });
+        job.message = event.text;
+        job.code = job.events.slice(-10).map((item) => `[${item.sequence}] ${item.text}\n${item.arguments ? JSON.stringify(item.arguments, null, 2) : ''}${item.result || ''}`).join('\n\n');
+      };
+      emit({ phase: 'connecting', text: input.blenderSession ? '正在连接上次会话的 Blender 文件…' : '正在创建空白 Blender 文件并启动 MCP…' });
+      const session = await prepareBlender({ jobId: job.id, signal: controller.signal, blenderSession: input.blenderSession });
+      job.modelFile = session.modelFile;
+      checkStopped();
+      emit({ phase: 'ready', text: session.continued ? `已连接 ${session.modelFile}，继续编辑现有模型` : `已创建 ${session.modelFile}，开始同步模型` });
+      Object.assign(job, await blenderAgent({ prompt, targets, safeMode: session.continued ? false : job.safeMode, continueEditing: session.continued === true }, { config, connect: session.connect, signal: controller.signal, emit }));
+      checkStopped();
+      emit({ phase: 'complete', text: job.message });
+      return job;
+    }
+    if (liveRhino) {
+      job.status = 'running';
+      const emit = (event) => {
+        job.events.push({ ...event, sequence: job.events.length + 1, time: new Date().toISOString() });
+        job.message = event.text;
+        job.code = job.events.slice(-10).map((item) => `[${item.sequence}] ${item.text}\n${item.arguments ? JSON.stringify(item.arguments, null, 2) : ''}${item.result || ''}`).join('\n\n');
+      };
+      emit({ phase: 'connecting', text: '正在启动 Rhino 并连接 MCP…' });
+      if (prepareRhino) await prepareRhino(controller.signal);
+      checkStopped();
+      Object.assign(job, await rhinoAgent({ prompt, targets, safeMode: job.safeMode }, { config, signal: controller.signal, emit }));
+      checkStopped();
+      emit({ phase: 'complete', text: job.message });
+      return job;
+    }
+    Object.assign(job, await planner({ prompt, targets }, { config, signal: controller.signal }));
+    checkStopped();
+    job.status = 'planned';
+    job.message = 'AI 建模代码已生成，尚未向软件执行。';
+  } catch (error) {
+    job.status = controller.signal.aborted ? 'cancelled' : 'error';
+    job.message = error instanceof Error ? error.message : 'AI 建模方案生成失败';
+    throw new Error(job.message);
+  } finally {
+    job.finishedAt = new Date().toISOString();
+    job.durationMs = Date.now() - Date.parse(job.createdAt);
+    jobControllers.delete(job.id);
+    if (activeRhinoJobId === job.id) activeRhinoJobId = null;
+    if (activeBlenderJobId === job.id) activeBlenderJobId = null;
+  }
   return job;
 }
 
-export function getJobs() {
-  return jobs.slice(-20).reverse();
+export function getJobs(query) {
+  if (!query?.requestId) return jobs.slice(-20).reverse();
+  const afterSequence = Number.isSafeInteger(query.afterSequence) && query.afterSequence >= 0 ? query.afterSequence : 0;
+  return jobs.filter(job => job.requestId === query.requestId).map(job => ({
+    ...job,
+    code: job.events.at(-1)?.sequence > afterSequence ? job.code : undefined,
+    events: job.events.filter(event => event.sequence > afterSequence),
+  }));
 }
 
 function corsHeaders(origin) {
@@ -145,16 +254,31 @@ export function createBridgeServer() {
       return;
     }
     if (req.method === 'GET' && req.url === '/api/status') {
-      send(res, 200, { bridge: 'online', mode: 'staging-only', apps: await getStatuses() }, origin);
+      send(res, 200, { bridge: 'online', mode: 'rhino-mcp-loop', apps: await getStatuses() }, origin);
       return;
     }
-    if (req.method === 'GET' && req.url === '/api/jobs') {
-      send(res, 200, { jobs: getJobs() }, origin);
+    if (req.method === 'GET' && req.url?.split('?')[0] === '/api/rhino/snapshot') {
+      try {
+        const revision = new URL(req.url, `http://${HOST}`).searchParams.get('revision');
+        send(res, 200, await getRhinoSnapshot(revision), origin);
+      } catch (error) {
+        send(res, 503, { error: error.message || 'Rhino 同步中断' }, origin);
+      }
+      return;
+    }
+    if (req.method === 'GET' && req.url?.split('?')[0] === '/api/jobs') {
+      const query = new URL(req.url, `http://${HOST}`).searchParams;
+      send(res, 200, { jobs: getJobs({ requestId: query.get('requestId'), afterSequence: Number(query.get('afterSequence')) }) }, origin);
+      return;
+    }
+    const cancelMatch = /^\/api\/jobs\/(JOB-[A-F0-9]{8})\/cancel$/.exec(req.url || '');
+    if (req.method === 'POST' && cancelMatch) {
+      send(res, 200, cancelJob(cancelMatch[1]), origin);
       return;
     }
     if (req.method === 'POST' && req.url === '/api/jobs') {
       try {
-        send(res, 202, createJob(await readJson(req)), origin);
+        send(res, 200, await createJob(await readJson(req)), origin);
       } catch (error) {
         send(res, 400, { error: error instanceof Error ? error.message : '请求无效' }, origin);
       }

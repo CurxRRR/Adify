@@ -1,18 +1,36 @@
-import { app, BrowserWindow, ipcMain } from 'electron';
-import { spawn } from 'node:child_process';
+import { app, BrowserWindow, ipcMain, screen } from 'electron';
+import { execFile, spawn } from 'node:child_process';
 import { access, readFile, readdir, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createJob, getJobs, getStatuses } from '../bridge/server.mjs';
+import { createJob, getJobs, getStatuses, cancelJob } from '../bridge/server.mjs';
+import { getRhinoSnapshot, closeRhinoSnapshot } from '../bridge/rhino-snapshot.mjs';
+import { prepareBlenderSession, resumeBlenderSession, readBlenderPreview, resolveBlendFile } from '../bridge/blender-session.mjs';
+import { deleteLibraryModel } from './model-library.mjs';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
+const previousUserData = path.join(app.getPath('appData'), '阿笛');
+if (existsSync(previousUserData) && !existsSync(app.getPath('userData'))) {
+  app.setPath('userData', previousUserData);
+}
 const projectRoot = path.resolve(currentDir, '..');
+const executableDirectory = path.dirname(process.execPath);
+const workspaceRoot = app.isPackaged
+  ? path.basename(executableDirectory) === 'win-unpacked'
+    ? path.resolve(executableDirectory, '../../..')
+    : executableDirectory
+  : path.resolve(projectRoot, '..');
+process.env.MODELING_CONFIG_FILE ||= path.join(workspaceRoot, '.env.local');
 const modelDirectory = process.env.MODELING_MODEL_DIRECTORY
   ? path.resolve(process.env.MODELING_MODEL_DIRECTORY)
-  : path.resolve(projectRoot, '..', 'models');
+  : path.join(workspaceRoot, 'models');
 const developmentUrl = process.env.ELECTRON_RENDERER_URL;
 const smokeTest = process.env.ELECTRON_SMOKE_TEST === '1';
+ipcMain.handle('modeling:rhino-snapshot', (_event, revision) => getRhinoSnapshot(revision));
+ipcMain.handle('modeling:blender-snapshot', (_event, file, revision) => readBlenderPreview(modelDirectory, file, revision));
+app.on('before-quit', () => { void closeRhinoSnapshot().catch(() => undefined); });
 
 async function readModelCatalog() {
   try {
@@ -35,7 +53,7 @@ async function listModels() {
   const modelFiles = entries
     .filter(
       (entry) =>
-        entry.isFile() && path.extname(entry.name).toLowerCase() === '.3dm',
+        entry.isFile() && ['.3dm', '.blend'].includes(path.extname(entry.name).toLowerCase()),
     )
     .sort((left, right) => left.name.localeCompare(right.name, 'en'));
 
@@ -43,13 +61,16 @@ async function listModels() {
     modelFiles.map(async (entry) => {
       const metadata = catalog.find((item) => item.file === entry.name) ?? {};
       const fileStats = await stat(path.join(modelDirectory, entry.name));
+      const blender = entry.name.toLowerCase().endsWith('.blend');
+      let preview;
+      if (blender) { try { preview = await readBlenderPreview(modelDirectory, entry.name); } catch { /* No preview yet. */ } }
       return {
         id: metadata.id || path.parse(entry.name).name.toLowerCase(),
         name: metadata.name || path.parse(entry.name).name,
         nameZh: metadata.nameZh || metadata.name || path.parse(entry.name).name,
         file: entry.name,
-        format: 'Rhino 3DM',
-        objectCount: metadata.objects,
+        format: blender ? 'Blender' : 'Rhino 3DM',
+        objectCount: preview?.objects.length ?? metadata.objects,
         layerCount: metadata.layers,
         sizeBytes: fileStats.size,
         directory: modelDirectory,
@@ -120,7 +141,7 @@ async function findModelingApplication(appId) {
   throw new Error('Only Rhino and Blender can be launched');
 }
 
-async function launchModelingApplication(appId, modelFile) {
+async function launchModelingApplication(appId, modelFile, mcp = false) {
   const executable = await findModelingApplication(appId);
   if (!executable) {
     throw new Error(
@@ -130,9 +151,9 @@ async function launchModelingApplication(appId, modelFile) {
     );
   }
   const openedModel =
-    appId === 'rhino' && modelFile ? resolveModelFile(modelFile) : undefined;
+    modelFile ? (appId === 'rhino' ? resolveModelFile(modelFile) : resolveBlendFile(modelDirectory, modelFile)) : undefined;
   await new Promise((resolve, reject) => {
-    const child = spawn(executable, openedModel ? [openedModel] : [], {
+    const child = spawn(executable, mcp ? ['/nosplash', '/runscript=_mcpstart'] : openedModel ? [openedModel] : [], {
       detached: true,
       stdio: 'ignore',
     });
@@ -144,6 +165,20 @@ async function launchModelingApplication(appId, modelFile) {
   });
   return { ok: true, appId, executable, openedModel };
 }
+
+async function prepareRhinoMcp(signal) {
+  const ready = async () => (await getStatuses()).some((status) => status.id === 'rhino' && status.state === 'connected');
+  if (await ready()) return;
+  await launchModelingApplication('rhino', undefined, true);
+  for (let attempt = 0; attempt < 90; attempt += 1) {
+    if (signal.aborted) throw new Error('已停止等待 Rhino 启动');
+    if (await ready()) return;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  throw new Error('RhinoMCP 尚未启动，请在 Rhino 中输入 mcpstart；若有许可提示，请先处理。');
+}
+
+const blenderSessions = new Map();
 
 if (smokeTest) {
   app.setPath(
@@ -158,11 +193,39 @@ if (smokeTest) {
 
 ipcMain.handle('modeling:get-status', async () => ({
   bridge: 'electron',
-  mode: 'staging-only',
+  mode: 'rhino-mcp-loop',
   apps: await getStatuses(),
 }));
-ipcMain.handle('modeling:create-job', (_event, input) => createJob(input));
-ipcMain.handle('modeling:get-jobs', () => ({ jobs: getJobs() }));
+ipcMain.handle('modeling:create-job', (_event, input) => {
+  if (smokeTest) {
+    // Test completion recovery when the submission reply never arrives. The
+    // synthetic agent only emits progress; it cannot touch modeling software.
+    void createJob(input, { rhinoAgent: async (_, { emit }) => {
+      emit({ phase: 'result', text: 'Smoke test operation' });
+      await new Promise(resolve => setTimeout(resolve, 100));
+      return { status: 'executed', executedCount: 1, message: 'Smoke pipeline completed' };
+    } }).catch(() => undefined);
+    return new Promise(() => {});
+  }
+  return createJob(input, {
+  prepareRhino: prepareRhinoMcp,
+  prepareBlender: async ({ jobId, signal, blenderSession }) => {
+    const key = typeof blenderSession === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(blenderSession) ? blenderSession : '';
+    const modelFile = key ? blenderSessions.get(key) : undefined;
+    if (modelFile) {
+      const resumed = resumeBlenderSession(modelFile);
+      if (resumed) return { ...resumed, continued: true };
+      blenderSessions.delete(key);
+    }
+    const session = await prepareBlenderSession({ executable: await findModelingApplication('blender'), directory: modelDirectory, jobId, signal });
+    if (key) blenderSessions.set(key, session.modelFile);
+    void tileBlenderBesideAdify(session.pid);
+    return session;
+  },
+  });
+});
+ipcMain.handle('modeling:cancel-job', (_event, id) => cancelJob(id));
+ipcMain.handle('modeling:get-jobs', (_event, query) => ({ jobs: getJobs(query) }));
 ipcMain.handle('modeling:get-models', async () => ({
   directory: modelDirectory,
   models: await listModels(),
@@ -170,6 +233,12 @@ ipcMain.handle('modeling:get-models', async () => ({
 ipcMain.handle('modeling:read-model', async (_event, fileName) => {
   const file = await readFile(resolveModelFile(fileName));
   return Uint8Array.from(file).buffer;
+});
+ipcMain.handle('modeling:delete-model', async (_event, fileName) => {
+  if (getJobs().some(job => job.modelFile === fileName && ['planning', 'running'].includes(job.status))) {
+    throw new Error('模型正在生成，请停止任务后再删除');
+  }
+  return deleteLibraryModel(modelDirectory, fileName);
 });
 ipcMain.handle('modeling:launch-app', (_event, appId, modelFile) =>
   launchModelingApplication(appId, modelFile),
@@ -188,6 +257,41 @@ ipcMain.on('window:toggle-maximize', (event) => {
 });
 ipcMain.on('window:close', (event) => senderWindow(event)?.close());
 
+let mainWindow;
+
+function moveForeignWindow(pid, bounds) {
+  const script = [
+    'Add-Type -Namespace Adify -Name Win32 -MemberDefinition',
+    '\'[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int cmd);',
+    '[DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hwnd, int x, int y, int w, int hgt, bool repaint);\'',
+    `for ($i = 0; $i -lt 20; $i++) {`,
+    `  $p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue`,
+    '  if ($p -and $p.MainWindowHandle -ne 0) {',
+    '    [Adify.Win32]::ShowWindow($p.MainWindowHandle, 9) | Out-Null',
+    `    [Adify.Win32]::MoveWindow($p.MainWindowHandle, ${bounds.x}, ${bounds.y}, ${bounds.width}, ${bounds.height}, $true) | Out-Null`,
+    '    exit 0',
+    '  }',
+    '  Start-Sleep -Milliseconds 500',
+    '}',
+    'exit 1',
+  ].join(' ');
+  return new Promise((resolve) => {
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true }, (error) => {
+      resolve(!error);
+    });
+  });
+}
+
+async function tileBlenderBesideAdify(pid) {
+  const window = mainWindow;
+  if (!window || window.isDestroyed()) return;
+  const area = screen.getDisplayMatching(window.getBounds()).workArea;
+  const half = Math.floor(area.width / 2);
+  if (window.isMaximized()) window.unmaximize();
+  window.setBounds({ x: area.x, y: area.y, width: half, height: area.height });
+  await moveForeignWindow(pid, { x: area.x + half, y: area.y, width: area.width - half, height: area.height });
+}
+
 function createWindow() {
   const window = new BrowserWindow({
     width: 1440,
@@ -195,8 +299,11 @@ function createWindow() {
     minWidth: 960,
     minHeight: 680,
     backgroundColor: '#070a0d',
-    title: '阿迪',
+    title: 'Adify',
+    icon: path.join(currentDir, 'adify.ico'),
     frame: true,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#202020', symbolColor: '#ededed', height: 28 },
     autoHideMenuBar: true,
     show: false,
     webPreferences: {
@@ -212,6 +319,12 @@ function createWindow() {
   window.once('ready-to-show', () => {
     if (!smokeTest) window.show();
   });
+  window.on('page-title-updated', (event) => {
+    if (developmentUrl) {
+      event.preventDefault();
+      window.setTitle('Adify · 开发版');
+    }
+  });
   window.webContents.once('did-fail-load', (_event, code, description) => {
     console.error(`Electron renderer failed: ${code} ${description}`);
     if (smokeTest) app.exit(1);
@@ -222,16 +335,18 @@ function createWindow() {
       const result = await window.webContents.executeJavaScript(`(async () => {
         const findButton = (label) => [...document.querySelectorAll('button')].find((button) => button.textContent?.trim() === label);
         const wait = (duration) => new Promise((resolve) => setTimeout(resolve, duration));
+        await wait(300);
         const targetsReady = ['选择 Rhino', '选择 Blender', '选择 AutoCAD', '选择 SolidWorks'].every((label) => document.querySelector('[aria-label="' + label + '"]'));
       const promptReady = Boolean(document.querySelector('textarea[placeholder="描述你希望创建或修改的模型……"]'));
         const viewModesReady = ['左视图', '顶视图', '正视图'].every((label) => [...document.querySelectorAll('button[aria-label^="切换到视角"]')].some((button) => button.textContent?.includes(label)));
-        const cameraModelsReady = document.querySelectorAll('.camera-model').length === 3;
-        const cameraFitReady = document.querySelectorAll('[data-model-framing="fit-all"]').length === 3;
+        const blenderPreview = document.querySelectorAll('[data-live-source="blender"]').length === 4;
+        const cameraModelsReady = blenderPreview || document.querySelectorAll('.camera-model').length === 3;
+        const cameraFitReady = blenderPreview || document.querySelectorAll('[data-model-framing="fit-all"]').length === 3;
         const cameraButtons = [...document.querySelectorAll('button[aria-label^="切换到视角"]')];
         const cameraLabelsReady = ['壹', '贰', '叁'].every((label, index) => cameraButtons[index]?.textContent?.includes(label));
-        const indicatorReady = Boolean(document.querySelector('[aria-label="任务阶段指示灯"]'));
-        const modelRotationReady = Boolean(document.querySelector('[data-interactive-model]'));
-        const spatialTabsReady = ['01 模型', '02 构件', '03 空间'].every((label) => findButton(label));
+        const indicatorReady = !Boolean(document.querySelector('[aria-label="任务阶段指示灯"]'));
+        const modelRotationReady = blenderPreview || Boolean(document.querySelector('[data-interactive-model]'));
+        const spatialTabsReady = Boolean(document.querySelector('[aria-label="模型列表"]')) && !findButton('02 构件') && !findButton('03 空间');
         const settingsButton = document.querySelector('[aria-label="打开设置"]');
         const darkThemeReady = Boolean(document.querySelector('main.theme-dark'));
         cameraButtons[1]?.click();
@@ -246,10 +361,58 @@ function createWindow() {
         findButton('英文')?.click();
         await wait(40);
         const englishReady = document.body.textContent.includes('Adify') && document.body.textContent.includes('Settings');
-        const submit = findButton('Submit command');
-        submit?.click();
-        await wait(80);
-        const taskQueued = document.body.textContent.includes('added to the safe queue') || document.body.textContent.includes('Validating model command');
+        const submitReady = Boolean(findButton('Submit command'));
+        const catalog = await window.modelingDesktop.getModels();
+        const blend = catalog.models.find(model => model.file.endsWith('.blend'));
+        let blenderReady = typeof window.modelingDesktop.getBlenderSnapshot === 'function';
+        let sessionModelsReady = false;
+        let modelDeletionReady = false;
+        let singleClickReady = false;
+        const emptyWorkspace = () => Boolean(document.querySelector('[data-empty-model]')) &&
+          !document.querySelector('[data-live-source="blender"]') &&
+          [...document.querySelectorAll('[data-model-source]')].every(view => !view.dataset.modelSource && !view.querySelector('svg'));
+        const initialEmptyReady = emptyWorkspace();
+        if (blend) {
+          const modelButton = [...document.querySelectorAll('[aria-label="Model library"] button')].find(button => button.textContent.includes(blend.file));
+          modelButton?.click();
+          await wait(300);
+          const preview = await window.modelingDesktop.getBlenderSnapshot(blend.file);
+          blenderReady = blenderReady && document.querySelectorAll('[data-live-source="blender"]').length === 4 && Number(document.querySelector('[data-live-source="blender"]').dataset.objectCount) === preview.objects.length;
+          singleClickReady = blenderReady && modelButton.getAttribute('aria-pressed') === 'true';
+          const originalSession = JSON.parse(localStorage.getItem('adify.chat-sessions.v1')).activeSessions.rhino;
+          findButton('+ New chat')?.click();
+          await wait(200);
+          sessionModelsReady = emptyWorkspace() && document.querySelector('textarea').value === '';
+          const sessionSelect = [...document.querySelectorAll('select')].find(select => [...select.options].some(option => option.value === originalSession));
+          sessionSelect.value = originalSession;
+          sessionSelect.dispatchEvent(new Event('change', { bubbles: true }));
+          await wait(200);
+          sessionModelsReady = sessionModelsReady && document.querySelectorAll('[data-live-source="blender"]').length === 4;
+          let deletedCount = 0;
+          for (const emptyModel of catalog.models.filter(model => model.file.endsWith('.blend'))) {
+            document.querySelector('[aria-label="Delete model ' + emptyModel.name + '"]')?.click();
+            await wait(40);
+            [...document.querySelectorAll('[role="alertdialog"] button')].find(button => button.textContent.trim() === 'Delete')?.click();
+            await wait(200);
+            if (!(await window.modelingDesktop.getModels()).models.some(model => model.file === emptyModel.file)) deletedCount++;
+          }
+          modelDeletionReady = deletedCount === 2 && emptyWorkspace();
+          const rhino = catalog.models.find(model => model.file.endsWith('.3dm'));
+          [...document.querySelectorAll('[aria-label="Model library"] button')].find(button => button.textContent.includes(rhino.file))?.click();
+          await wait(100);
+          singleClickReady = singleClickReady && [...document.querySelectorAll('[data-model-source]')].every(view => view.dataset.modelSource === rhino.file);
+        }
+        const promptInput = document.querySelector('textarea');
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(promptInput, 'Smoke pipeline request');
+        promptInput.dispatchEvent(new Event('input', { bubbles: true }));
+        await wait(40);
+        const submitButton = findButton('Submit command');
+        submitButton?.click();
+        submitButton?.click();
+        for (let attempt = 0; attempt < 30 && !document.body.textContent.includes('Smoke pipeline completed'); attempt++) await wait(100);
+        const submittedJobs = (await window.modelingDesktop.getJobs()).jobs.filter(job => job.prompt === 'Smoke pipeline request');
+        const pipelineRecoveryReady = submittedJobs.length === 1 && submittedJobs[0].status === 'executed' &&
+          document.body.textContent.includes('Smoke pipeline completed') && !findButton('Submit command')?.disabled;
         return {
           title: document.title,
           desktopApi: typeof window.modelingDesktop?.getStatus === 'function',
@@ -269,7 +432,13 @@ function createWindow() {
           lightThemeReady,
           englishReady,
           cameraViewChanged,
-          taskQueued,
+          submitReady,
+          blenderReady,
+          initialEmptyReady,
+          singleClickReady,
+          sessionModelsReady,
+          modelDeletionReady,
+          pipelineRecoveryReady,
         };
       })()`);
       console.log(`ELECTRON_SMOKE_RESULT=${JSON.stringify(result)}`);
@@ -298,9 +467,9 @@ function createWindow() {
 }
 
 void app.whenReady().then(() => {
-  createWindow();
+  mainWindow = createWindow();
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (BrowserWindow.getAllWindows().length === 0) mainWindow = createWindow();
   });
 });
 

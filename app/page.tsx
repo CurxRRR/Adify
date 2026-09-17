@@ -1,11 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Rhino3dmLoader } from 'three/examples/jsm/loaders/3DMLoader.js';
 import {
-  Box,
   CircleDot,
   Command,
   Cuboid,
@@ -17,23 +16,20 @@ import {
   Settings,
   ShieldCheck,
   Sun,
+  Trash2,
   Triangle,
   type LucideIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
+import { assertJobCompleted } from '@/lib/job-result';
+import { RhinoLiveView } from '@/components/rhino-live-view';
+import { useBlenderLive } from '@/components/blender-live-view';
+import { fitModelCamera } from '@/lib/model-framing';
 
 const appCatalog = [
-  {
-    id: 'rhino',
-    name: 'Rhino',
-    detail: 'RhinoMCP 未检测',
-    state: 'offline',
-    icon: Triangle,
-  },
   {
     id: 'blender',
     name: 'Blender',
@@ -55,6 +51,13 @@ const appCatalog = [
     state: 'setup',
     icon: Cuboid,
   },
+  {
+    id: 'rhino',
+    name: 'Rhino',
+    detail: 'RhinoMCP 未检测',
+    state: 'offline',
+    icon: Triangle,
+  },
 ] as const;
 
 type AppState = 'connected' | 'offline' | 'setup';
@@ -72,12 +75,17 @@ type LogEntry = {
   text: string;
 };
 type ModelingJobInput = {
+  requestId?: string;
   prompt: string;
   targets: string[];
   safeMode: boolean;
+  blenderSession?: string;
 };
 type TaskStatus = 'idle' | 'running' | 'success' | 'error';
 type Language = 'zh' | 'en';
+type ChatSession = { id: string; software: string; title: string };
+type SessionSnapshot = { jobId: string; taskStatus: TaskStatus; generatedCode: string; commandInput: ModelingJobInput | null; logs: LogEntry[] };
+const CHAT_STORAGE_KEY = 'adify.chat-sessions.v1';
 type ModelContext = {
   registerTool: (
     tool: Record<string, unknown>,
@@ -91,25 +99,95 @@ export default function Home() {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [language, setLanguage] = useState<Language>('zh');
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [selected, setSelected] = useState<string[]>(['rhino', 'blender']);
+  const [confirmRequest, setConfirmRequest] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    onConfirm: () => void;
+  } | null>(null);
+  const [selected, setSelected] = useState<string[]>(['blender']);
   const [safeMode, setSafeMode] = useState(true);
   const [prompt, setPrompt] = useState(
-    '将挖掘机动臂绕主铰接轴抬升 12°，保持斗杆和铲斗的连接关系。',
+    '用 Blender 建一个两层现代别墅，包含落地窗、露台、泳池和庭院。',
   );
   const [running, setRunning] = useState(false);
+  const submissionInFlight = useRef(false);
   const [taskStatus, setTaskStatus] = useState<TaskStatus>('idle');
   const [modelRevision, setModelRevision] = useState(0);
   const [models, setModels] = useState<DesktopModel[]>([]);
-  const [loadedModel, setLoadedModel] = useState<DesktopModel | null>(null);
-  const [loadedModels, setLoadedModels] = useState<DesktopModel[]>([]);
+  const [sessionModelFiles, setSessionModelFiles] = useState<Record<string, string[]>>({});
+  const [libraryCollapsed, setLibraryCollapsed] = useState(false);
   const [modelDirectory, setModelDirectory] = useState('');
   const [launchingApps, setLaunchingApps] = useState<string[]>([]);
   const [bridgeOnline, setBridgeOnline] = useState(false);
   const [statuses, setStatuses] = useState<AppStatus[]>([]);
   const [jobId, setJobId] = useState('尚未提交');
+  const [commandInput, setCommandInput] = useState<ModelingJobInput | null>(null);
+  const [generatedCode, setGeneratedCode] = useState('');
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [conversations, setConversations] = useState<Record<string, { role: 'user' | 'assistant'; text: string }[]>>({});
+  const [sessions, setSessions] = useState<ChatSession[]>(() => appCatalog.map((app) => ({ id: app.id, software: app.id, title: '' })));
+  const [activeSessions, setActiveSessions] = useState<Record<string, string>>(() => Object.fromEntries(appCatalog.map((app) => [app.id, app.id])));
+  const [sessionSnapshots, setSessionSnapshots] = useState<Record<string, SessionSnapshot>>({});
+  const [sessionsReady, setSessionsReady] = useState(false);
+  const [storageWarning, setStorageWarning] = useState(false);
+  const activeSessionId = activeSessions[selected[0]] || selected[0];
+  const loadedModels = useMemo(() => (sessionModelFiles[activeSessionId] || [])
+    .map(file => models.find(model => model.file === file))
+    .filter((model): model is DesktopModel => Boolean(model)), [sessionModelFiles, activeSessionId, models]);
+  const loadedModel = loadedModels[0] ?? null;
   const [logs, setLogs] = useState<LogEntry[]>([
     { time: '--:--:--', tone: 'active', text: '正在检测本机桥接服务…' },
   ]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const raw = window.localStorage.getItem(CHAT_STORAGE_KEY);
+        if (raw) {
+          const saved = JSON.parse(raw);
+          const validSessions = Array.isArray(saved.sessions) && saved.sessions.length > 0 && saved.sessions.every((session: ChatSession) => session && typeof session.id === 'string' && typeof session.title === 'string' && appCatalog.some((app) => app.id === session.software));
+          const validMessages = saved.conversations && Object.values(saved.conversations).every((messages) => Array.isArray(messages) && messages.every((message) => message && ['user', 'assistant'].includes(message.role) && typeof message.text === 'string'));
+          const validDrafts = saved.drafts && Object.values(saved.drafts).every((draft) => typeof draft === 'string');
+          if (validSessions && validMessages && validDrafts) {
+            const restored = saved.sessions as ChatSession[];
+            const active = Object.fromEntries(appCatalog.map((app) => [app.id, restored.find((session) => session.software === app.id && session.id === saved.activeSessions?.[app.id])?.id || restored.find((session) => session.software === app.id)?.id || app.id]));
+            setSessions([...restored, ...appCatalog.filter((app) => !restored.some((session) => session.software === app.id)).map((app) => ({ id: app.id, software: app.id, title: '' }))]);
+            setActiveSessions(active);
+            setDrafts(saved.drafts);
+            setConversations(saved.conversations);
+            if (saved.sessionModelFiles && typeof saved.sessionModelFiles === 'object') {
+              setSessionModelFiles(Object.fromEntries(Object.entries(saved.sessionModelFiles)
+                .filter(([id, files]) => restored.some(session => session.id === id) && Array.isArray(files) && files.every(file => typeof file === 'string'))) as Record<string, string[]>);
+            }
+            setPrompt(saved.drafts[active.rhino] || '');
+          }
+        }
+      } catch {
+        setStorageWarning(true);
+      }
+      setSessionsReady(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!sessionsReady) return;
+    const saveSessions = () => {
+      try {
+        window.localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify({ sessions, activeSessions, conversations, sessionModelFiles, drafts: { ...drafts, [activeSessionId]: prompt } }));
+        setStorageWarning(false);
+      } catch {
+        setStorageWarning(true);
+      }
+    };
+    const timer = window.setTimeout(saveSessions, 150);
+    window.addEventListener('pagehide', saveSessions);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pagehide', saveSessions);
+    };
+  }, [sessionsReady, sessions, activeSessions, conversations, sessionModelFiles, drafts, activeSessionId, prompt]);
 
   const apps = useMemo(
     () =>
@@ -123,15 +201,6 @@ export default function Home() {
     () => loadedModels.map((model) => model.file),
     [loadedModels],
   );
-  const loadedObjectCount = useMemo(
-    () =>
-      loadedModels.reduce(
-        (total, model) => total + (model.objectCount ?? 0),
-        0,
-      ),
-    [loadedModels],
-  );
-
   const addLog = useCallback((tone: LogEntry['tone'], text: string) => {
     const time = new Date().toLocaleTimeString('zh-CN', { hour12: false });
     setLogs((current) => [...current.slice(-7), { time, tone, text }]);
@@ -183,7 +252,7 @@ export default function Home() {
       try {
         const result = await window.modelingDesktop.launchApp(
           appId,
-          appId === 'rhino' ? loadedModel?.file : undefined,
+          loadedModel?.file.toLowerCase().endsWith(appId === 'rhino' ? '.3dm' : '.blend') ? loadedModel.file : undefined,
         );
         addLog(
           'good',
@@ -211,33 +280,64 @@ export default function Home() {
   );
 
   const createJob = useCallback(
-    async (input: ModelingJobInput) => {
-      let result: { id?: string; error?: string };
+    async (input: ModelingJobInput, progressCompletion?: Promise<DesktopJob>) => {
+      setCommandInput({ ...input, targets: [...input.targets] });
+      setGeneratedCode('');
+      type ModelingResult = { id?: string; status?: string; error?: string; code?: string; message?: string; modelFile?: string; objectCount?: number; layerCount?: number; executedCount?: number };
+      const responseController = new AbortController();
+      const submitRequest = async (): Promise<ModelingResult> => {
       if (window.modelingDesktop) {
-        result = await window.modelingDesktop.createJob(input);
+        const backend = await window.modelingDesktop.getStatus();
+        if (backend.mode !== 'rhino-mcp-loop') {
+          throw new Error('当前窗口仍连接旧版后台，不能执行建模。请关闭旧窗口并重新打开Adify。');
+        }
+        return window.modelingDesktop.createJob(input);
       } else {
         const response = await fetch(`${BRIDGE_URL}/api/jobs`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(input),
+          signal: responseController.signal,
         });
-        result = (await response.json()) as { id?: string; error?: string };
+        const responseResult = (await response.json()) as ModelingResult;
         if (!response.ok)
           throw new Error(
-            result.error ||
+            responseResult.error ||
               (language === 'zh' ? '任务提交失败' : 'Task submission failed'),
           );
+        return responseResult;
       }
+      };
+      const submitted = submitRequest();
+      const result = await (progressCompletion ? Promise.race([submitted, progressCompletion]) : submitted)
+        .finally(() => responseController.abort());
       setJobId(result.id || '未知任务');
+      if (result.status === 'error' || result.status === 'cancelled') throw new Error(result.message || '建模任务已停止');
+      assertJobCompleted(result);
+      setGeneratedCode(result.code || '');
+      if (result.modelFile && window.modelingDesktop) {
+        const generatedFile = result.modelFile;
+        const objectCount = result.objectCount;
+        const layerCount = result.layerCount;
+        const catalog = await window.modelingDesktop.getModels();
+        setModels(catalog.models);
+        const created = catalog.models.find((item) => item.file === generatedFile);
+        if (created) {
+          setModels(catalog.models.map(model => model.file === created.file
+            ? { ...model, objectCount: objectCount ?? model.objectCount, layerCount: layerCount ?? model.layerCount } : model));
+          setSessionModelFiles(current => ({ ...current, [activeSessionId]: [created.file] }));
+          setModelRevision((current) => current + 1);
+        }
+      }
       addLog(
         'good',
         language === 'zh'
-          ? `${result.id} 已进入安全队列`
-          : `${result.id} added to the safe queue`,
+          ? result.message || 'AI 建模方案已生成'
+          : result.status === 'executed' ? 'RhinoMCP execution completed' : result.modelFile ? 'Rhino model generated' : 'AI modeling plan generated; not executed yet',
       );
       return result;
     },
-    [addLog, language],
+    [addLog, language, activeSessionId],
   );
 
   useEffect(() => {
@@ -269,17 +369,49 @@ export default function Home() {
       .then((result) => {
         setModels(result.models);
         setModelDirectory(result.directory);
-        const initialModel =
-          result.models.find((model) => model.file === 'Excavator.3dm') ??
-            result.models[0] ??
-            null;
-        setLoadedModel(initialModel);
-        setLoadedModels(initialModel ? [initialModel] : []);
       })
       .catch(() => {
         setModels([]);
       });
   }, []);
+
+  const deleteModel = (modelId: string) => {
+    const desktop = window.modelingDesktop;
+    if (!desktop) return;
+    const model = models.find((item) => item.id === modelId);
+    if (!model) return;
+    setConfirmRequest({
+      title: language === 'zh' ? '删除模型' : 'Delete model',
+      message:
+        language === 'zh'
+          ? `确定删除模型「${model.nameZh}」？文件将从模型目录移除，无法恢复。`
+          : `Delete model "${model.name}"? The file will be removed from the model directory and cannot be restored.`,
+      confirmLabel: language === 'zh' ? '删除' : 'Delete',
+      onConfirm: async () => {
+        try {
+          await desktop.deleteModel(model.file);
+          const catalog = await desktop.getModels();
+          setModels(catalog.models);
+          setSessionModelFiles(current => Object.fromEntries(Object.entries(current)
+            .map(([id, files]) => [id, files.filter(file => file !== model.file)])));
+          setModelRevision((current) => current + 1);
+          addLog(
+            'good',
+            language === 'zh' ? `已删除模型「${model.nameZh}」` : `Deleted model "${model.name}"`,
+          );
+        } catch (error) {
+          addLog(
+            'warn',
+            error instanceof Error
+              ? error.message
+              : language === 'zh'
+                ? '删除模型失败'
+                : 'Failed to delete model',
+          );
+        }
+      },
+    });
+  };
 
   useEffect(() => {
     const modelContext = (
@@ -290,9 +422,9 @@ export default function Home() {
     Promise.resolve(
       modelContext.registerTool(
         {
-          name: 'stage_modeling_job',
-          title: '提交建模任务',
-          description: '验证自然语言建模要求，并将任务提交到本机安全队列。',
+          name: 'execute_modeling_job',
+          title: '执行建模任务',
+          description: 'Rhino 任务会通过 RhinoMCP 逐步创建或修改真实场景对象；其他软件返回建模方案。此操作会调用 AI 并改变 Rhino 场景。',
           inputSchema: {
             type: 'object',
             properties: {
@@ -301,7 +433,7 @@ export default function Home() {
                 type: 'array',
                 items: {
                   type: 'string',
-                  enum: ['rhino', 'blender', 'autocad', 'solidworks'],
+                  enum: ['blender', 'autocad', 'solidworks', 'rhino'],
                 },
                 minItems: 1,
               },
@@ -325,36 +457,179 @@ export default function Home() {
               task.targets.filter((target) => typeof target === 'string'),
             );
             setSafeMode(task.safeMode);
-            return createJob(task);
+            return createJob({ ...task, blenderSession: activeSessionId });
           },
         },
         { signal: controller.signal },
       ),
     ).catch(() => undefined);
     return () => controller.abort();
-  }, [createJob]);
+  }, [createJob, activeSessionId]);
 
-  const toggleApp = (id: string) => {
-    setSelected((current) =>
-      current.includes(id)
-        ? current.filter((item) => item !== id)
-        : [...current, id],
-    );
+  const switchSession = (software: string, id: string) => {
+    if (running || !sessionsReady || activeSessionId === id) return;
+    setDrafts((current) => ({ ...current, [activeSessionId]: prompt }));
+    setSessionSnapshots((current) => ({ ...current, [activeSessionId]: { jobId, taskStatus, generatedCode, commandInput, logs } }));
+    setSelected([software]);
+    setActiveSessions((current) => ({ ...current, [software]: id }));
+    setModelRevision(current => current + 1);
+    setPrompt(drafts[id] || '');
+    const snapshot = sessionSnapshots[id];
+    setTaskStatus(snapshot?.taskStatus || 'idle');
+    setJobId(snapshot?.jobId || '尚未提交');
+    setGeneratedCode(snapshot?.generatedCode || '');
+    setCommandInput(snapshot?.commandInput || null);
+    setLogs(snapshot?.logs || [{ time: '--:--:--', tone: 'active', text: conversations[id]?.at(-1)?.text || (language === 'zh' ? '等待建模指令' : 'Waiting for a modeling command') }]);
+  };
+
+  const toggleApp = (id: string) => switchSession(id, activeSessions[id] || id);
+
+  const newSession = () => {
+    if (running || !sessionsReady) return;
+    const session = { id: crypto.randomUUID(), software: selected[0], title: '' };
+    setSessions((current) => [session, ...current]);
+    switchSession(session.software, session.id);
+  };
+
+  const deleteSession = (id: string) => {
+    if (running || !sessionsReady) return;
+    const session = sessions.find((item) => item.id === id);
+    if (!session) return;
+    const isDefault = id === session.software;
+    setConfirmRequest({
+      title: language === 'zh' ? '删除会话' : 'Delete conversation',
+      message: isDefault
+        ? language === 'zh'
+          ? `确定清空会话「${session.title || '新会话'}」？这是软件的默认会话，删除后将重置为空白会话。`
+          : `Clear the conversation "${session.title || 'New conversation'}"? It is the software's default conversation and will be reset to empty.`
+        : language === 'zh'
+          ? `确定删除会话「${session.title || '新会话'}」？该会话的对话记录将一并清除。`
+          : `Delete the conversation "${session.title || 'New conversation'}"? Its messages will be cleared.`,
+      confirmLabel: language === 'zh'
+        ? isDefault
+          ? '清空'
+          : '删除'
+        : isDefault
+          ? 'Clear'
+          : 'Delete',
+      onConfirm: () => {
+        setSessionModelFiles(current => {
+          const next = { ...current };
+          delete next[id];
+          return next;
+        });
+        if (isDefault) {
+          setConversations((current) => {
+            const next = { ...current };
+            next[id] = [];
+            return next;
+          });
+          setDrafts((current) => {
+            const next = { ...current };
+            next[id] = '';
+            return next;
+          });
+          setSessionSnapshots((current) => {
+            const next = { ...current };
+            delete next[id];
+            return next;
+          });
+          setSessions((current) => current.map((item) => item.id === id ? { ...item, title: '' } : item));
+          if (activeSessionId === id) {
+            setPrompt('');
+            setTaskStatus('idle');
+            setJobId('尚未提交');
+            setGeneratedCode('');
+            setCommandInput(null);
+            setLogs([{ time: '--:--:--', tone: 'active', text: language === 'zh' ? '会话已清空，等待建模指令' : 'Conversation cleared, waiting for a modeling command' }]);
+          }
+          return;
+        }
+        setSessions((current) => current.filter((item) => item.id !== id));
+        setConversations((current) => {
+          const next = { ...current };
+          delete next[id];
+          return next;
+        });
+        setDrafts((current) => {
+          const next = { ...current };
+          delete next[id];
+          return next;
+        });
+        setSessionSnapshots((current) => {
+          const next = { ...current };
+          delete next[id];
+          return next;
+        });
+        if (activeSessionId === id) switchSession(session.software, session.software);
+      },
+    });
   };
 
   const submit = async () => {
-    if (!prompt.trim() || selected.length === 0) return;
+    if (submissionInFlight.current || !prompt.trim() || selected.length === 0 || !sessionsReady) return;
+    submissionInFlight.current = true;
     setRunning(true);
+    setJobId('尚未提交');
     setTaskStatus('running');
+    const requestId = crypto.randomUUID();
+    const sessionId = activeSessionId;
+    setSessions((current) => current.map((session) => session.id === sessionId && !session.title ? { ...session, title: prompt.trim().slice(0, 28) } : session));
+    let lastSequence = 0;
+    let finished = false;
+    let previewFile = '';
+    let completeFromProgress: (job: DesktopJob) => void = () => {};
+    const progressCompletion = new Promise<DesktopJob>(resolve => { completeFromProgress = resolve; });
+    let pollTimer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async () => {
+      try {
+        const query = { requestId, afterSequence: lastSequence };
+        const { jobs } = window.modelingDesktop
+          ? await window.modelingDesktop.getJobs(query)
+          : await fetch(`${BRIDGE_URL}/api/jobs?requestId=${requestId}&afterSequence=${lastSequence}`, { signal: AbortSignal.timeout(5000) }).then((response) => response.json()) as { jobs: DesktopJob[] };
+        if (finished) return;
+        const job = jobs.find((item) => item.requestId === requestId);
+        if (!job) return;
+        setJobId(job.id);
+        if (['executed', 'planned', 'built', 'error', 'cancelled'].includes(job.status)) completeFromProgress(job);
+        if (job.modelFile && previewFile !== job.modelFile && window.modelingDesktop) {
+          try {
+            const catalog = await window.modelingDesktop.getModels();
+            if (finished) return;
+            setModels(catalog.models);
+            const created = catalog.models.find(model => model.file === job.modelFile);
+            if (created && previewFile !== created.file) {
+              previewFile = created.file;
+              setSessionModelFiles(current => ({ ...current, [sessionId]: [created.file] }));
+              setModelRevision(current => current + 1);
+            }
+          } catch { /* Retry discovering the new file on the next progress update. */ }
+        }
+        if (finished) return;
+        if (job.code) setGeneratedCode(job.code);
+        for (const event of job.events || []) {
+          if (event.sequence <= lastSequence) continue;
+          addLog(event.phase === 'tool-error' || event.phase === 'uncertain' ? 'warn' : 'active', `[${event.sequence}] ${event.text}`);
+          lastSequence = event.sequence;
+        }
+      } catch { /* A failed progress read must not resubmit the modeling job. */ }
+      finally { if (!finished) pollTimer = setTimeout(() => void poll(), 400); }
+    };
+    void poll();
+    setConversations((current) => ({ ...current, [sessionId]: [...(current[sessionId] || []), { role: 'user', text: prompt.trim() }] }));
     addLog(
       'active',
       language === 'zh' ? '正在验证建模指令…' : 'Validating model command…',
     );
     try {
-      await createJob({ prompt: prompt.trim(), targets: selected, safeMode });
+      const submitted = createJob({ requestId, prompt: prompt.trim(), targets: selected, safeMode, blenderSession: sessionId }, progressCompletion);
+      setPrompt('');
+      const result = await submitted;
+      setConversations((current) => ({ ...current, [sessionId]: [...(current[sessionId] || []), { role: 'assistant', text: result.message || 'AI 方案已生成' }] }));
       setTaskStatus('success');
     } catch (error) {
       setTaskStatus('error');
+      setConversations((current) => ({ ...current, [sessionId]: [...(current[sessionId] || []), { role: 'assistant', text: error instanceof Error ? error.message : '建模失败，请重试' }] }));
       addLog(
         'warn',
         error instanceof Error
@@ -364,7 +639,25 @@ export default function Home() {
             : 'Task submission failed',
       );
     } finally {
+      finished = true;
+      window.clearTimeout(pollTimer);
+      submissionInFlight.current = false;
       setRunning(false);
+      if (window.modelingDesktop) {
+        void window.modelingDesktop.getModels().then(catalog => setModels(catalog.models)).catch(() => undefined);
+      }
+    }
+  };
+
+  const stopJob = async () => {
+    if (!running || !jobId.startsWith('JOB-')) return;
+    try {
+      const result = window.modelingDesktop
+        ? await window.modelingDesktop.cancelJob(jobId)
+        : await fetch(`${BRIDGE_URL}/api/jobs/${jobId}/cancel`, { method: 'POST', signal: AbortSignal.timeout(5000) }).then((response) => response.json()) as { cancelled: boolean };
+      if (result.cancelled) addLog('warn', '已请求停止，后续操作不会继续执行；已有对象和文件保留。');
+    } catch {
+      addLog('warn', '停止请求未确认，请检查桥接连接后重试。');
     }
   };
 
@@ -401,21 +694,9 @@ export default function Home() {
     setLanguage(nextLanguage);
   };
 
-  return (
-    <main
-      className={`theme-${theme} min-h-screen bg-[var(--app-bg)] text-[var(--text)] transition-colors duration-300`}
-    >
-      <header className="flex h-12 items-center justify-between border-b border-[var(--line)] bg-[var(--chrome)] px-4">
-        <div className="flex items-center gap-3">
-          <div className="grid size-7 place-items-center rounded-md bg-[var(--signal)] text-[var(--primary-foreground)]">
-            <Box className="size-4" />
-          </div>
-          <h1 className="text-sm font-semibold tracking-wide">
-            {language === 'zh' ? '阿迪' : 'Adify'}
-          </h1>
-        </div>
-        <div className="relative flex items-center gap-2">
-          <span className="hidden items-center gap-2 text-xs text-[var(--muted-text)] sm:flex">
+  const workspaceActions = (
+    <div className="relative flex items-center gap-2">
+          <span className="flex items-center gap-1 text-[10px] text-[var(--muted-text)]">
             <span
               className={`size-1.5 rounded-full ${bridgeOnline ? 'bg-[var(--signal)]' : 'bg-[var(--danger)]'}`}
             />
@@ -432,7 +713,7 @@ export default function Home() {
             onClick={() => setSettingsOpen((current) => !current)}
             aria-expanded={settingsOpen}
             aria-label={language === 'zh' ? '打开设置' : 'Open settings'}
-            className="flex h-8 items-center gap-2 rounded-md border border-[var(--line)] bg-[var(--raised)] px-2.5 text-xs text-[var(--text)] transition-colors hover:bg-[var(--signal-soft)]"
+            className="flex h-7 items-center gap-1 rounded-md border border-[var(--line)] bg-[var(--raised)] px-2 text-[11px] text-[var(--text)] transition-colors hover:bg-[var(--signal-soft)]"
           >
             <Settings className="size-4" />
             <span>{language === 'zh' ? '设置' : 'Settings'}</span>
@@ -478,10 +759,26 @@ export default function Home() {
             </div>
           ) : null}
         </div>
+  );
+
+  return (
+    <main
+      className={`theme-${theme} min-h-screen bg-[var(--app-bg)] text-[var(--text)] transition-colors duration-300`}
+    >
+      <header className="adify-titlebar flex h-7 items-stretch border-b border-[var(--line)] bg-[#202020] pl-0 pr-36 text-[#ededed]">
+        <div className="flex items-center">
+          <div className="grid h-full w-7 shrink-0 place-items-center bg-[#cef20d]">
+            {/* oxlint-disable-next-line next/no-img-element -- Local SVG in the Electron renderer needs no image server. */}
+            <img src="./adify-logo.svg" alt="" aria-hidden="true" className="size-4" />
+          </div>
+          <h1 className="px-2 text-xs font-medium tracking-wide">
+            Adify
+          </h1>
+        </div>
       </header>
 
-      <div className="grid min-h-[calc(100vh-3rem)] grid-cols-1 xl:grid-cols-[minmax(0,1fr)_296px_316px]">
-        <section className="min-w-0 overflow-hidden border-b border-[var(--line)] bg-[var(--workspace)] xl:border-r xl:border-b-0">
+      <div className={`grid min-h-[calc(100vh-1.75rem)] ${libraryCollapsed ? 'grid-cols-[minmax(0,1fr)_24px_316px]' : 'grid-cols-[minmax(0,1fr)_260px_316px]'}`}>
+        <section className="relative min-w-0 overflow-hidden border-r border-[var(--line)] bg-[var(--workspace)]">
           <ModelPreview
             taskStatus={taskStatus}
             apps={apps}
@@ -496,47 +793,95 @@ export default function Home() {
             model={loadedModel}
             launchApp={launchApp}
             launchingApps={launchingApps}
+            commandInput={commandInput}
+            generatedCode={generatedCode}
+            logs={logs}
           />
         </section>
 
-        <SpatialCommandPanel
-          setPrompt={setPrompt}
-          safeMode={safeMode}
-          language={language}
-          models={models}
-          loadedModelIds={loadedModels.map((model) => model.id)}
-          modelDirectory={modelDirectory}
-          onLoadModel={(modelId) => {
-            const model = models.find((item) => item.id === modelId);
-            if (!model) return;
-            setLoadedModel(model);
-            setLoadedModels([model]);
-            setModelRevision((current) => current + 1);
-          }}
-          onLoadAllModels={() => {
-            if (!models.length) return;
-            setLoadedModels(models);
-            setLoadedModel((current) => current ?? models[0] ?? null);
-            setModelRevision((current) => current + 1);
-          }}
-        />
+          <ModelLibraryPanel
+            language={language}
+            models={models}
+            loadedModelIds={loadedModels.map((model) => model.id)}
+            modelDirectory={modelDirectory}
+            onLoadModel={(modelId) => {
+              const model = models.find((item) => item.id === modelId);
+              if (!model) return;
+              setSessionModelFiles(current => ({ ...current, [activeSessionId]: [model.file] }));
+              setModelRevision((current) => current + 1);
+            }}
+            onLoadAllModels={() => {
+              const rhinoModels = models.filter(model => model.file.toLowerCase().endsWith('.3dm'));
+              if (!rhinoModels.length) return;
+              setSessionModelFiles(current => ({ ...current, [activeSessionId]: rhinoModels.map(model => model.file) }));
+              setModelRevision((current) => current + 1);
+            }}
+            onDeleteModel={deleteModel}
+            collapsed={libraryCollapsed}
+            onToggleCollapsed={() => setLibraryCollapsed((current) => !current)}
+          />
 
         <ChatSidebar
+          headerActions={workspaceActions}
+          executionTrace={generatedCode}
+          stopJob={stopJob}
+          activeSoftware={selected[0]}
+          onSelectSoftware={toggleApp}
+          messages={conversations[activeSessionId] || []}
+          sessions={sessions.filter((session) => session.software === selected[0])}
+          activeSessionId={activeSessionId}
+          onNewSession={newSession}
+          onDeleteSession={(id) => deleteSession(id)}
+          onSelectSession={(id) => switchSession(selected[0], id)}
+          sessionsReady={sessionsReady}
+          storageWarning={storageWarning}
           prompt={prompt}
           setPrompt={setPrompt}
           running={running}
           submit={submit}
           targets={targetNames}
           selectedCount={selected.length}
-          safeMode={safeMode}
           jobId={jobId}
-          latestLog={logs.at(-1)?.text || '等待空间指令'}
-          taskStatus={taskStatus}
           language={language}
-          modelCount={loadedModels.length}
-          objectCount={loadedObjectCount}
         />
       </div>
+      {confirmRequest ? (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/60">
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label={confirmRequest.title}
+            className="w-80 border border-[var(--line)] bg-[var(--popover)] p-4 shadow-[var(--shadow)]"
+          >
+            <p className="text-xs font-medium text-[var(--text)]">
+              {confirmRequest.title}
+            </p>
+            <p className="mt-2 text-xs leading-5 text-[var(--muted-text)]">
+              {confirmRequest.message}
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmRequest(null)}
+                className="h-9 rounded-none border border-[var(--line)] bg-[var(--panel)] px-3 text-xs text-[var(--text)] transition-colors hover:bg-[var(--raised)]"
+              >
+                {language === 'zh' ? '取消' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const action = confirmRequest.onConfirm;
+                  setConfirmRequest(null);
+                  action();
+                }}
+                className="h-9 rounded-none border border-[var(--danger)] bg-[var(--panel)] px-3 text-xs text-[var(--danger)] transition-colors hover:bg-[var(--danger)] hover:text-[var(--primary-foreground)]"
+              >
+                {confirmRequest.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </main>
   );
 }
@@ -564,6 +909,9 @@ type ModelPreviewProps = {
   model: DesktopModel | null;
   launchApp: (appId: 'rhino' | 'blender') => void;
   launchingApps: string[];
+  commandInput: ModelingJobInput | null;
+  generatedCode: string;
+  logs: LogEntry[];
 };
 
 function ModelPreview({
@@ -580,7 +928,16 @@ function ModelPreview({
   model,
   launchApp,
   launchingApps,
+  commandInput,
+  generatedCode,
+  logs,
 }: ModelPreviewProps) {
+  const liveBlender = Boolean(model?.file.toLowerCase().endsWith('.blend'));
+  const blenderLive = useBlenderLive(liveBlender ? model?.file : undefined);
+  const { snapshot, status: syncStatus } = liveBlender
+    ? blenderLive
+    : { snapshot: undefined, status: '' };
+  const liveGeometry = liveBlender;
   const [views, setViews] = useState<CameraPreset[]>([
     { id: 'view-01', direction: 'left', useDirectionName: true },
     { id: 'view-02', direction: 'top', useDirectionName: true },
@@ -588,6 +945,7 @@ function ModelPreview({
   ]);
   const [activeViewId, setActiveViewId] = useState('view-01');
   const [creatingView, setCreatingView] = useState(false);
+  const [viewsCollapsed, setViewsCollapsed] = useState(false);
   const [newViewName, setNewViewName] = useState('');
   const [newViewDirection, setNewViewDirection] =
     useState<FixedCameraView>('right');
@@ -648,14 +1006,13 @@ function ModelPreview({
       className="relative min-h-[700px] size-full overflow-hidden bg-[var(--workspace)]"
       data-camera-view={activeView.direction}
     >
-      <div className="pointer-events-none absolute top-6 left-7 z-10">
-        <p className="font-mono text-xs tracking-[0.18em] text-[var(--signal)]">
-          {language === 'zh' ? '模型预览' : 'Model Preview'}
-        </p>
+      <div className="pointer-events-none absolute top-0 left-0 z-20 flex h-5 items-center gap-1 border-r border-b border-[var(--signal)] bg-[var(--signal)] px-[2px] text-[11px] font-medium text-[var(--primary-foreground)]">
+        <span>{language === 'zh' ? '零' : '00'}</span>
+        <span>{language === 'zh' ? '自由窗口' : 'Free View'}</span>
       </div>
 
       <div
-        className="absolute top-4 left-52 z-20 flex items-center gap-1.5"
+        className="no-scrollbar absolute top-0 right-40 left-24 z-20 flex items-center overflow-x-auto"
         aria-label="视窗软件连接角标"
       >
         {apps.map((app) => {
@@ -667,7 +1024,7 @@ function ModelPreview({
           return (
             <div
               key={app.id}
-              className={`flex h-7 overflow-hidden rounded-md border text-[11px] transition-colors ${active ? 'border-[var(--signal)] bg-[var(--signal-soft)] text-[var(--text)]' : 'border-[var(--line)] bg-[var(--panel)] text-[var(--muted-text)]'}`}
+              className={`flex h-5 shrink-0 overflow-hidden border border-t-0 text-[11px] transition-colors ${active ? 'border-[var(--signal)] bg-[var(--signal-soft)] text-[var(--text)]' : 'border-[var(--line)] bg-[var(--panel)] text-[var(--muted-text)]'}`}
             >
               <button
                 type="button"
@@ -728,7 +1085,7 @@ function ModelPreview({
             </div>
           );
         })}
-        <div className="ml-1 flex h-7 items-center gap-2 rounded-md border border-[var(--line)] bg-[var(--panel)] px-2 text-[10px] text-[var(--muted-text)]">
+        <div className="flex h-5 shrink-0 items-center gap-2 border border-t-0 border-[var(--line)] bg-[var(--panel)] px-2 text-[10px] text-[var(--muted-text)]">
           <ShieldCheck className="size-3.5 text-[var(--signal)]" />
           {language === 'zh' ? '安全' : 'Safe'}
           <Switch
@@ -740,17 +1097,18 @@ function ModelPreview({
         </div>
       </div>
 
-      <div className="absolute inset-0 right-40">
-        <InteractiveModel
+      <div className={`absolute inset-0 ${viewsCollapsed ? 'right-1.5' : 'right-40'}`}>
+        {liveGeometry ? <RhinoLiveView key={model?.file ?? 'blender-live'} source="blender" snapshot={snapshot} theme={theme} cameraView={activeView.direction} /> : <InteractiveModel
           key={modelRevision}
           cameraView={activeView.direction}
           theme={theme}
           language={language}
           modelFiles={modelFiles}
           modelRevision={modelRevision}
-        />
+        />}
       </div>
 
+      {!viewsCollapsed ? (
       <div
         className="absolute inset-y-0 right-0 z-10 flex w-40 flex-col border-l border-[var(--line)] bg-[var(--workspace)]"
         aria-label={language === 'zh' ? '模型观察角度' : 'Model camera views'}
@@ -768,15 +1126,15 @@ function ModelPreview({
                     ? `切换到视角 ${viewNumber(index)}，${name}，${directionNames[item.direction]}`
                     : `Switch to view ${String(index + 1).padStart(2, '0')}, ${name}, ${directionNames[item.direction]}`
                 }
-                className={`group relative min-h-32 flex-1 overflow-hidden border-b border-[var(--line)] text-left transition-colors ${active ? 'bg-[var(--signal-soft)] shadow-[inset_3px_0_0_var(--signal)]' : 'bg-[var(--panel)] hover:bg-[var(--raised)]'}`}
+                className={`group relative min-h-32 flex-1 overflow-hidden border-b border-[var(--line)] text-left transition-colors ${active ? 'bg-[var(--signal-soft)]' : 'bg-[var(--panel)] hover:bg-[var(--raised)]'}`}
               >
-                <ViewThumbnail
+                {liveGeometry ? <RhinoLiveView key={model?.file ?? 'blender-live'} source="blender" snapshot={snapshot} theme={theme} cameraView={item.direction} interactive={false} /> : <ViewThumbnail
                   view={item.direction}
                   active={active}
                   theme={theme}
                   modelFiles={modelFiles}
                   modelRevision={modelRevision}
-                />
+                />}
                 <span className="absolute top-0 left-0 z-10 flex max-w-full items-center gap-1 border-r border-b border-[var(--signal)] bg-[var(--signal)] px-[2px] py-[1px] text-[var(--primary-foreground)]">
                   <span className="text-[11px] font-medium">
                     {viewNumber(index)}
@@ -797,11 +1155,27 @@ function ModelPreview({
         <button
           type="button"
           onClick={() => setCreatingView(true)}
-          className="h-10 shrink-0 border-t border-[var(--line)] text-xs text-[var(--muted-text)] transition-colors hover:bg-[var(--raised)] hover:text-[var(--text)]"
+          className="h-11 shrink-0 border-t border-[var(--line)] text-xs text-[var(--muted-text)] transition-colors hover:bg-[var(--raised)] hover:text-[var(--text)]"
         >
           {language === 'zh' ? '＋ 新建视角' : '+ New View'}
         </button>
       </div>
+      ) : null}
+      <button
+        type="button"
+        onClick={() => setViewsCollapsed((current) => !current)}
+        aria-expanded={!viewsCollapsed}
+        aria-label={
+          language === 'zh'
+            ? viewsCollapsed
+              ? '展开视角栏'
+              : '收起视角栏'
+            : viewsCollapsed
+              ? 'Expand view panel'
+              : 'Collapse view panel'
+        }
+        className="absolute inset-y-0 right-0 z-30 w-1.5 border-x border-[var(--line)] bg-[var(--panel)] transition-colors hover:bg-[var(--signal-soft)]"
+      />
 
       {creatingView ? (
         <div className="absolute right-40 bottom-0 z-30 w-64 border-t border-l border-[var(--line)] bg-[var(--panel)] p-3">
@@ -849,11 +1223,17 @@ function ModelPreview({
         </div>
       ) : null}
 
-      <div className="pointer-events-none absolute top-24 left-7 z-10 font-mono text-[10px] leading-5 text-[var(--soft-text)]">
+      <div className="pointer-events-none absolute bottom-24 left-7 z-10 font-mono text-[10px] leading-5 text-[var(--soft-text)]">
+        {liveGeometry ? <>
+          <p>{syncStatus}</p>
+          <p>文档 / {snapshot?.name || '等待 Blender 文档'}</p>
+          <p>对象 / {snapshot?.objects.length ?? 0} · 单位 / {snapshot?.units || '—'}</p>
+          {snapshot && snapshot.skipped.length > 0 && <p className="text-[var(--danger)]">{snapshot.skipped.length} 个对象未显示（不支持的类型或显示容量限制）</p>}
+        </> : <>
         <p>
           {language === 'zh'
-            ? `对象 / ${modelFiles.length > 1 ? `全部模型（${modelFiles.length}）` : (model?.nameZh ?? '正在读取')}`
-            : `Object / ${modelFiles.length > 1 ? `All Models (${modelFiles.length})` : (model?.name ?? 'Loading')}`}
+            ? `对象 / ${modelFiles.length > 1 ? `全部模型（${modelFiles.length}）` : (model?.nameZh ?? '待创建模型')}`
+            : `Object / ${modelFiles.length > 1 ? `All Models (${modelFiles.length})` : (model?.name ?? 'No model yet')}`}
         </p>
         <p>
           {language === 'zh'
@@ -865,10 +1245,11 @@ function ModelPreview({
             ? '来源 / 工作区模型库'
             : 'Source / Workspace Library'}
         </p>
+        </>}
       </div>
-      <div className="pointer-events-none absolute right-44 bottom-6 z-10 text-right font-mono text-[10px] leading-5 text-[var(--soft-text)]">
+      <div className={`pointer-events-none absolute bottom-6 z-10 text-right font-mono text-[10px] leading-5 text-[var(--soft-text)] ${viewsCollapsed ? 'right-5' : 'right-44'}`}>
         <p>
-          {language === 'zh' ? '工作区模型 / 本地' : 'Workspace Model / Local'}
+          {liveBlender ? 'Blender 任务文档 / 本地同步' : language === 'zh' ? '工作区模型 / 本地' : 'Workspace Model / Local'}
         </p>
         <p
           className={
@@ -883,21 +1264,44 @@ function ModelPreview({
               : taskStatus === 'running'
                 ? '正在分析'
                 : taskStatus === 'success'
-                  ? '任务已暂存'
+                  ? '任务已完成'
                   : '模型已就绪'
             : taskStatus === 'error'
               ? 'Check Failed'
               : taskStatus === 'running'
                 ? 'Analysing'
                 : taskStatus === 'success'
-                  ? 'Task Staged'
+                  ? 'Task Complete'
                   : 'Geometry Ready'}
         </p>
       </div>
+      <section
+        className="pointer-events-none absolute top-16 left-7 z-[5] flex w-[30rem] min-w-0 select-none flex-col overflow-hidden opacity-25 bottom-40"
+        aria-label={language === 'zh' ? 'AI 指令过程' : 'AI command trace'}
+      >
+        <div className="flex h-8 shrink-0 items-center gap-4 text-xs">
+          <span className="font-medium text-[var(--text)]">{language === 'zh' ? 'AI 指令过程' : 'AI command trace'}</span>
+          <span className="font-mono text-[var(--muted-text)]">{generatedCode ? 'CODE / LOG' : 'JSON / LOG'}</span>
+        </div>
+        <div className="min-h-0 flex-1 overflow-hidden font-mono text-xs leading-5">
+          <pre className="whitespace-pre-wrap break-all text-[var(--signal)]"><code>{generatedCode || (commandInput
+            ? JSON.stringify(commandInput, null, 2)
+            : language === 'zh'
+              ? '// 等待提交指令，提交后在此展示请求参数。'
+              : '// Submit a command to inspect its request parameters.')}</code></pre>
+          <div role="log" aria-live="polite" aria-relevant="additions" className="mt-3 pt-2">
+            {logs.map((entry, index) => (
+              <p key={`${entry.time}-${index}`} className={`whitespace-pre-wrap break-words ${entry.tone === 'warn' ? 'text-[var(--danger)]' : 'text-[var(--muted-text)]'}`}>
+                <span className="select-none">[{entry.time}] </span>{entry.text}
+              </p>
+            ))}
+          </div>
+          <p className="mt-2 text-[var(--soft-text)]">{language === 'zh' ? '// MCP 实时工具调用与结果' : '// Live MCP tool calls and results'}</p>
+        </div>
+      </section>
       {taskStatus === 'running' ? (
-        <div className="model-scan pointer-events-none absolute inset-x-0 top-0 h-px bg-[var(--signal)]" />
+        <div className="model-scan pointer-events-none absolute inset-x-0 h-px bg-[var(--signal)]" />
       ) : null}
-      <StatusLights status={taskStatus} language={language} />
     </div>
   );
 }
@@ -997,6 +1401,7 @@ function RhinoModelCanvas({
     let frame = 0;
     let cancelled = false;
     let fittedDistance = 10;
+    let displayedModel: THREE.Object3D | null = null;
 
     const cameraDirections: Record<CameraView, THREE.Vector3> = {
       perspective: new THREE.Vector3(1.25, 0.8, 1.4),
@@ -1022,24 +1427,17 @@ function RhinoModelCanvas({
         silhouetteMaterial.uniforms.outlineWidth.value =
           maxDimension * 0.0014;
       }
-      const verticalFov = THREE.MathUtils.degToRad(camera.fov);
-      fittedDistance =
-        (maxDimension / (2 * Math.tan(verticalFov / 2))) *
-        (interactive ? 1.12 : 1.35);
-      camera.position.copy(
-        cameraDirections[cameraView]
-          .clone()
-          .normalize()
-          .multiplyScalar(fittedDistance),
-      );
-      camera.near = Math.max(fittedDistance / 1000, 0.01);
-      camera.far = fittedDistance * 20;
       camera.up.set(0, 1, 0);
       if (cameraView === 'top' || cameraView === 'bottom') {
         camera.up.set(0, 0, cameraView === 'top' ? -1 : 1);
       }
-      camera.updateProjectionMatrix();
-      camera.lookAt(0, 0, 0);
+      const direction = interactive && displayedModel
+        ? camera.position.clone().sub(controls!.target)
+        : cameraDirections[cameraView];
+      const framing = fitModelCamera(camera, bounds, direction, interactive ? 1.12 : 1.35);
+      if (!framing) return;
+      fittedDistance = framing.distance;
+      displayedModel = model;
 
       if (controls) {
         controls.target.set(0, 0, 0);
@@ -1191,6 +1589,7 @@ function RhinoModelCanvas({
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
       renderer.setSize(width, height, false);
+      if (displayedModel) fitCamera(displayedModel);
       if (fittedDistance) render();
     };
     const observer = new ResizeObserver(resize);
@@ -1240,11 +1639,11 @@ function RhinoModelCanvas({
           : undefined
       }
     >
-      <ExcavatorFallback
+      {modelFiles.length > 0 && <ExcavatorFallback
         view={cameraView}
         compact={!interactive}
         language={language}
-      />
+      />}
     </div>
   );
 }
@@ -1352,532 +1751,321 @@ function ViewThumbnail({
   );
 }
 
-function StatusLights({
-  status,
-  language,
-}: {
-  status: TaskStatus;
-  language: Language;
-}) {
-  const steps =
-    language === 'zh'
-      ? [
-          { number: '01', title: '解析尺寸与特征' },
-          { number: '02', title: '生成软件指令' },
-          { number: '03', title: '校验并执行' },
-        ]
-      : [
-          { number: '01', title: 'Parse features' },
-          { number: '02', title: 'Generate commands' },
-          { number: '03', title: 'Validate and run' },
-        ];
-
-  const stateFor = (index: number) => {
-    if (status === 'idle')
-      return {
-        label:
-          language === 'zh'
-            ? index === 2
-              ? '等待'
-              : '待命'
-            : index === 2
-              ? 'Waiting'
-              : 'Ready',
-        tone: 'off',
-      } as const;
-    if (status === 'running') {
-      if (index === 0)
-        return {
-          label: language === 'zh' ? '完成' : 'Done',
-          tone: 'done',
-        } as const;
-      if (index === 1)
-        return {
-          label: language === 'zh' ? '处理中' : 'Running',
-          tone: 'active',
-        } as const;
-      return {
-        label: language === 'zh' ? '等待' : 'Waiting',
-        tone: 'off',
-      } as const;
-    }
-    if (status === 'success')
-      return {
-        label: language === 'zh' ? '完成' : 'Done',
-        tone: 'done',
-      } as const;
-    if (index < 2)
-      return {
-        label: language === 'zh' ? '完成' : 'Done',
-        tone: 'done',
-      } as const;
-    return {
-      label: language === 'zh' ? '错误' : 'Error',
-      tone: 'error',
-    } as const;
-  };
-
-  return (
-    <div
-      className="absolute bottom-6 left-7 z-10 flex overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)] shadow-[var(--shadow)]"
-      aria-label={
-        language === 'zh' ? '任务阶段指示灯' : 'Task stage indicators'
-      }
-    >
-      {steps.map((step, index) => {
-        const state = stateFor(index);
-        const lampClass =
-          state.tone === 'done'
-            ? 'bg-[var(--signal)]'
-            : state.tone === 'active'
-              ? 'animate-pulse bg-[var(--signal)]'
-              : state.tone === 'error'
-                ? 'bg-[var(--danger)]'
-                : 'bg-[var(--soft-text)]';
-        return (
-          <div
-            key={step.number}
-            className="flex min-w-[118px] items-center gap-2.5 border-r border-[var(--line)] px-3 py-2.5 last:border-r-0"
-          >
-            <span className={`size-2.5 shrink-0 rounded-full ${lampClass}`} />
-            <span className="min-w-0">
-              <span className="block font-mono text-[10px] tracking-[0.14em] text-[var(--soft-text)]">
-                {step.number} / {state.label}
-              </span>
-              <span className="mt-0.5 block truncate text-xs text-[var(--text)]">
-                {step.title}
-              </span>
-            </span>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-type SpatialCommandPanelProps = {
-  setPrompt: (value: string | ((current: string) => string)) => void;
-  safeMode: boolean;
+type ModelLibraryPanelProps = {
   language: Language;
   models: DesktopModel[];
   loadedModelIds: string[];
   modelDirectory: string;
   onLoadModel: (modelId: string) => void;
   onLoadAllModels: () => void;
+  onDeleteModel: (modelId: string) => void;
+  collapsed: boolean;
+  onToggleCollapsed: () => void;
 };
 
-function SpatialCommandPanel({
-  setPrompt,
-  safeMode,
+function ModelLibraryPanel({
   language,
   models,
   loadedModelIds,
   modelDirectory,
   onLoadModel,
   onLoadAllModels,
-}: SpatialCommandPanelProps) {
-  const [activeModelId, setActiveModelId] = useState('');
-  const selectedModelId = models.some((model) => model.id === activeModelId)
-    ? activeModelId
-    : (loadedModelIds[0] ?? models[0]?.id ?? '');
+  onDeleteModel,
+  collapsed,
+  onToggleCollapsed,
+}: ModelLibraryPanelProps) {
+  const sortedModels = useMemo(() => {
+    const group = (name: string) => (/^[a-zA-Z0-9]/.test(name) ? 0 : 1);
+    const collation = language === 'zh' ? 'zh' : 'en';
+    return [...models].sort((left, right) => {
+      const leftName = language === 'zh' ? left.nameZh : left.name;
+      const rightName = language === 'zh' ? right.nameZh : right.name;
+      const order = group(leftName) - group(rightName);
+      return order !== 0 ? order : leftName.localeCompare(rightName, collation);
+    });
+  }, [models, language]);
+  const selectedModelId = loadedModelIds[0] ?? '';
+  const rhinoModels = models.filter(model => model.file.toLowerCase().endsWith('.3dm'));
   const allModelsLoaded =
-    models.length > 0 && models.every((model) => loadedModelIds.includes(model.id));
-  const [parameters, setParameters] = useState({
-    boom: '12',
-    arm: '-8',
-    bucket: '18',
-    slew: '0',
-    track: '1850',
-    scale: '100',
-  });
-  const relations =
-    language === 'zh'
-      ? [
-          '将动臂绕主铰接轴向上旋转 12°。',
-          '让斗杆末端与铲斗销轴保持同轴。',
-          '保持左右履带关于车身中心面对称。',
-          '将驾驶室约束在回转平台上方。',
-          '锁定铲斗、斗杆与液压连杆的连接关系。',
-        ]
-      : [
-          'Rotate the boom 12° upward around the main pivot.',
-          'Keep the arm end coaxial with the bucket pin.',
-          'Keep both tracks symmetric about the body center plane.',
-          'Constrain the cab above the rotating platform.',
-          'Lock the bucket, arm, and hydraulic linkage connections.',
-        ];
-
-  const insertText = (text: string) => {
-    setPrompt((current) =>
-      current.trim() ? `${current.trim()}\n${text}` : text,
-    );
-  };
-
-  const writeParameters = () => {
-    insertText(
-      language === 'zh'
-        ? `挖掘机构件参数：动臂 ${parameters.boom}°，斗杆 ${parameters.arm}°，铲斗 ${parameters.bucket}°，平台回转 ${parameters.slew}°，履带间距 ${parameters.track} mm，显示比例 ${parameters.scale}%。`
-        : `Excavator parameters: boom ${parameters.boom}°, arm ${parameters.arm}°, bucket ${parameters.bucket}°, platform rotation ${parameters.slew}°, track spacing ${parameters.track} mm, display scale ${parameters.scale}%.`,
-    );
-  };
-
+    rhinoModels.length > 0 && rhinoModels.every((model) => loadedModelIds.includes(model.id));
   const loadSelectedModel = () => {
     if (!selectedModelId) return;
     onLoadModel(selectedModelId);
   };
 
+  if (collapsed) {
+    return (
+      <aside
+        className="flex h-[calc(100vh-1.75rem)] min-h-0 min-w-0 flex-col overflow-hidden border-r border-[var(--line)] bg-[var(--panel)]"
+        aria-label={language === 'zh' ? '模型列表' : 'Model library'}
+      >
+        <button
+          type="button"
+          onClick={onToggleCollapsed}
+          aria-expanded={false}
+          aria-label={language === 'zh' ? '展开模型列表' : 'Expand model library'}
+          className="group relative h-full w-full"
+        >
+          <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-[var(--line)] transition-colors group-hover:bg-[var(--signal)]" />
+        </button>
+      </aside>
+    );
+  }
+
   return (
     <aside
-      className="flex min-h-[700px] min-w-0 flex-col overflow-hidden border-b border-[var(--line)] bg-[var(--panel)] xl:border-r xl:border-b-0"
-      aria-label={language === 'zh' ? '空间指令界面' : 'Spatial command panel'}
+      className="relative flex min-h-0 min-w-0 flex-col overflow-hidden border-r border-[var(--line)] bg-[var(--panel)] h-[calc(100vh-1.75rem)]"
+      aria-label={language === 'zh' ? '模型列表' : 'Model library'}
     >
-      <div className="flex h-12 items-center justify-between border-b border-[var(--line)] px-4">
-        <p className="font-mono text-xs tracking-[0.16em] text-[var(--signal)]">
-          {language === 'zh' ? '空间指令' : 'Spatial Command'}
-        </p>
-        <span
-          className={`size-1.5 rounded-full ${safeMode ? 'bg-[var(--signal)]' : 'bg-[#c68a45]'}`}
-        />
-      </div>
-
-      <Tabs defaultValue="object" className="min-h-0 flex-1 gap-0">
-        <TabsList
-          variant="line"
-          className="grid h-12 w-full grid-cols-3 gap-0 border-b border-[var(--line)] p-0"
-        >
-          <TabsTrigger
-            value="object"
-            className="h-12 rounded-none px-1 text-xs text-[var(--muted-text)] after:bg-[var(--signal)] group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-[2px] data-active:text-[var(--signal)]"
-          >
-            {language === 'zh' ? '01 模型' : '01 Models'}
-          </TabsTrigger>
-          <TabsTrigger
-            value="parameters"
-            className="h-12 rounded-none px-1 text-xs text-[var(--muted-text)] after:bg-[var(--signal)] group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-[2px] data-active:text-[var(--signal)]"
-          >
-            {language === 'zh' ? '02 构件' : '02 Parts'}
-          </TabsTrigger>
-          <TabsTrigger
-            value="space"
-            className="h-12 rounded-none px-1 text-xs text-[var(--muted-text)] after:bg-[var(--signal)] group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-[2px] data-active:text-[var(--signal)]"
-          >
-            {language === 'zh' ? '03 空间' : '03 Space'}
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="object" className="m-0 min-h-0 overflow-y-auto p-3">
-          <div className="border border-[var(--line)] bg-[var(--workspace)]">
-            {models.length ? (
-              models.map((model) => {
+      <h2 className="flex h-12 shrink-0 items-center border-b border-[var(--line)] px-4 text-xs font-medium text-[var(--signal)]">
+        {language === 'zh' ? '模型列表' : 'Model library'}
+      </h2>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+          {!loadedModelIds.length && (
+            <div className="border-b border-[var(--line)] p-3 text-xs text-[var(--muted-text)]" data-empty-model>
+              <p className="text-[var(--text)]">{language === 'zh' ? '待创建模型' : 'No model yet'}</p>
+              <p className="mt-1">{language === 'zh' ? '输入指令创建，或点击下方模型加载。' : 'Enter a command to create a model, or click a model below.'}</p>
+            </div>
+          )}
+          <p className="border-y border-[var(--line)] px-3 py-2 text-[10px] leading-5 text-[var(--soft-text)]">
+            {language === 'zh'
+              ? `模型目录：${modelDirectory || '正在读取…'}`
+              : `Model directory: ${modelDirectory || 'Loading…'}`}
+          </p>
+          <div className="divide-y divide-[var(--line)] border-b border-[var(--line)] bg-[var(--workspace)]">
+            {sortedModels.length ? (
+              sortedModels.map((model) => {
                 const active = selectedModelId === model.id;
                 const loaded = loadedModelIds.includes(model.id);
                 return (
-                  <button
+                  <div
                     key={model.id}
-                    type="button"
-                    onClick={() => setActiveModelId(model.id)}
-                    aria-pressed={active}
-                    className={`flex w-full items-start gap-3 p-3 text-left transition-colors ${active ? 'bg-[var(--signal-soft)] shadow-[inset_3px_0_0_var(--signal)]' : 'hover:bg-[var(--raised)]'}`}
+                    className={`flex w-full items-start gap-2 p-3 transition-colors ${active ? 'bg-[var(--signal-soft)]' : 'hover:bg-[var(--raised)]'}`}
                   >
-                    <span
-                      className={`grid size-9 shrink-0 place-items-center border ${active ? 'border-[var(--signal)] text-[var(--signal)]' : 'border-[var(--line)] text-[var(--muted-text)]'}`}
+                    <button
+                      type="button"
+                      onClick={() => onLoadModel(model.id)}
+                      aria-pressed={active}
+                      className="flex min-w-0 flex-1 items-start gap-3 text-left"
                     >
-                      <Cuboid className="size-4" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center justify-between gap-2">
-                        <span className="truncate text-sm font-medium text-[var(--text)]">
-                          {language === 'zh' ? model.nameZh : model.name}
+                      <span
+                        className={`grid size-9 shrink-0 place-items-center border ${active ? 'border-[var(--signal)] text-[var(--signal)]' : 'border-[var(--line)] text-[var(--muted-text)]'}`}
+                      >
+                        <Cuboid className="size-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center justify-between gap-2">
+                          <span className="truncate text-sm font-medium text-[var(--text)]">
+                            {language === 'zh' ? model.nameZh : model.name}
+                          </span>
+                          {loaded ? (
+                            <span className="flex shrink-0 items-center gap-1 text-[10px] text-[var(--signal)]">
+                              <span className="size-1.5 rounded-full bg-[var(--signal)]" />
+                              {language === 'zh' ? '已载入' : 'Loaded'}
+                            </span>
+                          ) : null}
                         </span>
-                        {loaded ? (
-                          <span className="flex shrink-0 items-center gap-1 text-[10px] text-[var(--signal)]">
-                            <span className="size-1.5 rounded-full bg-[var(--signal)]" />
-                            {language === 'zh' ? '已载入' : 'Loaded'}
-                          </span>
-                        ) : null}
+                        <span className="mt-1 block truncate font-mono text-[10px] text-[var(--muted-text)]">
+                          {model.file}
+                        </span>
+                        <span className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[var(--soft-text)]">
+                          <span>{model.format}</span>
+                          {model.objectCount !== undefined ? (
+                            <span>
+                              {language === 'zh'
+                                ? `${model.objectCount} 个对象`
+                                : `${model.objectCount} objects`}
+                            </span>
+                          ) : null}
+                          {model.layerCount !== undefined ? (
+                            <span>
+                              {language === 'zh'
+                                ? `${model.layerCount} 个图层`
+                                : `${model.layerCount} layers`}
+                            </span>
+                          ) : null}
+                        </span>
                       </span>
-                      <span className="mt-1 block truncate font-mono text-[10px] text-[var(--muted-text)]">
-                        {model.file}
-                      </span>
-                      <span className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[var(--soft-text)]">
-                        <span>{model.format}</span>
-                        {model.objectCount !== undefined ? (
-                          <span>
-                            {language === 'zh'
-                              ? `${model.objectCount} 个对象`
-                              : `${model.objectCount} objects`}
-                          </span>
-                        ) : null}
-                        {model.layerCount !== undefined ? (
-                          <span>
-                            {language === 'zh'
-                              ? `${model.layerCount} 个图层`
-                              : `${model.layerCount} layers`}
-                          </span>
-                        ) : null}
-                      </span>
-                    </span>
-                  </button>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={language === 'zh' ? `删除模型 ${model.nameZh}` : `Delete model ${model.name}`}
+                      onClick={() => onDeleteModel(model.id)}
+                      className="grid size-7 shrink-0 place-items-center self-center border border-[var(--line)] text-[var(--muted-text)] transition-colors hover:border-[var(--danger)] hover:text-[var(--danger)]"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </div>
                 );
               })
             ) : (
               <p className="p-4 text-xs leading-5 text-[var(--muted-text)]">
                 {language === 'zh'
-                  ? '目录中没有可读取的 3DM 模型。'
-                  : 'No readable 3DM models were found.'}
+                  ? '目录中没有可读取的 3DM 或 Blender 模型。'
+                  : 'No 3DM or Blender models were found.'}
               </p>
             )}
           </div>
-          <div className="mt-2 grid grid-cols-2 gap-px bg-[var(--line)]">
-            <Button
-              type="button"
-              onClick={loadSelectedModel}
-              disabled={!selectedModelId}
-              className="h-10 rounded-none bg-[var(--signal)] px-2 text-xs text-[var(--primary-foreground)]"
-            >
-              <Cuboid className="size-4" />
-              {language === 'zh'
-                ? loadedModelIds.length === 1 &&
-                  loadedModelIds[0] === selectedModelId
-                  ? '重新加载所选'
-                  : '加载所选'
-                : loadedModelIds.length === 1 &&
-                    loadedModelIds[0] === selectedModelId
-                  ? 'Reload Selected'
-                  : 'Load Selected'}
-            </Button>
-            <Button
-              type="button"
-              onClick={onLoadAllModels}
-              disabled={!models.length}
-              variant="outline"
-              className="h-10 rounded-none border-0 bg-[var(--raised)] px-2 text-xs text-[var(--text)] hover:bg-[var(--signal-soft)]"
-            >
-              <Layers3 className="size-4" />
-              {language === 'zh'
-                ? allModelsLoaded
-                  ? '重新加载全部'
-                  : '加载全部'
-                : allModelsLoaded
-                  ? 'Reload All'
-                  : 'Load All'}
-            </Button>
-          </div>
-          <p className="mt-3 text-[10px] leading-5 text-[var(--soft-text)]">
-            {language === 'zh'
-              ? `模型目录：${modelDirectory || '正在读取…'}`
-              : `Model directory: ${modelDirectory || 'Loading…'}`}
-          </p>
-        </TabsContent>
-
-        <TabsContent
-          value="parameters"
-          className="m-0 min-h-0 overflow-y-auto p-4"
-        >
-          <p className="mb-4 text-xs leading-5 text-[var(--muted-text)]">
-            {language === 'zh'
-              ? '定义构件尺寸和特征。'
-              : 'Define part dimensions and features.'}
-          </p>
-          <div className="grid grid-cols-2 gap-3">
-            <ParameterField
-              label={language === 'zh' ? '动臂角 / °' : 'Boom angle / °'}
-              value={parameters.boom}
-              onChange={(value) =>
-                setParameters((current) => ({ ...current, boom: value }))
-              }
-            />
-            <ParameterField
-              label={language === 'zh' ? '斗杆角 / °' : 'Arm angle / °'}
-              value={parameters.arm}
-              onChange={(value) =>
-                setParameters((current) => ({ ...current, arm: value }))
-              }
-            />
-            <ParameterField
-              label={language === 'zh' ? '铲斗角 / °' : 'Bucket angle / °'}
-              value={parameters.bucket}
-              onChange={(value) =>
-                setParameters((current) => ({ ...current, bucket: value }))
-              }
-            />
-            <ParameterField
-              label={language === 'zh' ? '回转角 / °' : 'Rotation / °'}
-              value={parameters.slew}
-              onChange={(value) =>
-                setParameters((current) => ({ ...current, slew: value }))
-              }
-            />
-            <ParameterField
-              label={language === 'zh' ? '履带间距 / mm' : 'Track spacing / mm'}
-              value={parameters.track}
-              onChange={(value) =>
-                setParameters((current) => ({ ...current, track: value }))
-              }
-            />
-            <ParameterField
-              label={language === 'zh' ? '显示比例 / %' : 'Display scale / %'}
-              value={parameters.scale}
-              onChange={(value) =>
-                setParameters((current) => ({ ...current, scale: value }))
-              }
-            />
-          </div>
+        </div>
+        <div className="grid shrink-0 grid-cols-2 gap-px bg-[var(--line)]">
           <Button
-            variant="outline"
-            onClick={writeParameters}
-            className="mt-4 h-9 w-full rounded-lg border-[var(--signal)] bg-[var(--signal-soft)] text-xs text-[var(--text)] hover:bg-[var(--signal)] hover:text-[var(--primary-foreground)]"
+            type="button"
+            onClick={loadSelectedModel}
+            disabled={!selectedModelId}
+            className="h-11 rounded-none bg-[var(--signal)] px-2 text-xs text-[var(--primary-foreground)]"
           >
-            {language === 'zh' ? '写入空间指令' : 'Add to command'}
-          </Button>
-        </TabsContent>
-
-        <TabsContent value="space" className="m-0 min-h-0 overflow-y-auto p-4">
-          <p className="mb-3 text-xs leading-5 text-[var(--muted-text)]">
+            <Cuboid className="size-4" />
             {language === 'zh'
-              ? '选择关系并组合空间指令。'
-              : 'Select relations to compose a spatial command.'}
-          </p>
-          <div className="space-y-2">
-            {relations.map((relation) => (
-              <button
-                key={relation}
-                onClick={() => insertText(relation)}
-                className="w-full rounded-lg border border-[var(--line)] bg-[var(--raised)] px-3 py-2.5 text-left text-sm leading-5 text-[var(--text)] transition-colors hover:border-[var(--signal)] hover:bg-[var(--signal-soft)]"
-              >
-                {relation}
-              </button>
-            ))}
-          </div>
-          <div className="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-[var(--line)] font-mono text-[10px]">
-            <span className="bg-[var(--panel)] p-2 text-[var(--soft-text)]">
-              {language === 'zh' ? '参照 / 基准面' : 'Reference / Base plane'}
-            </span>
-            <span className="bg-[var(--panel)] p-2 text-[var(--soft-text)]">
-              {language === 'zh' ? '坐标 / 世界坐标' : 'Coordinates / World'}
-            </span>
-            <span className="bg-[var(--panel)] p-2 text-[var(--soft-text)]">
-              {language === 'zh' ? '方向 / 向上' : 'Direction / Up'}
-            </span>
-            <span className="bg-[var(--panel)] p-2 text-[var(--soft-text)]">
-              {language === 'zh'
-                ? '约束 / 保持关联'
-                : 'Constraint / Preserve links'}
-            </span>
-          </div>
-        </TabsContent>
-      </Tabs>
+              ? loadedModelIds.length === 1 &&
+                loadedModelIds[0] === selectedModelId
+                ? '重新加载所选'
+                : '加载所选'
+              : loadedModelIds.length === 1 &&
+                  loadedModelIds[0] === selectedModelId
+                ? 'Reload Selected'
+                : 'Load Selected'}
+          </Button>
+          <Button
+            type="button"
+            onClick={onLoadAllModels}
+            disabled={!rhinoModels.length}
+            variant="outline"
+            className="h-11 rounded-none border-0 bg-[var(--raised)] px-2 text-xs text-[var(--text)] hover:bg-[var(--signal-soft)]"
+          >
+            <Layers3 className="size-4" />
+            {language === 'zh'
+              ? allModelsLoaded
+                ? '重载全部模型'
+                : '加载全部模型'
+              : allModelsLoaded
+                ? 'Reload All Models'
+                : 'Load All Models'}
+          </Button>
+        </div>
+        <button
+          type="button"
+          onClick={onToggleCollapsed}
+          aria-expanded
+          aria-label={language === 'zh' ? '收起模型列表' : 'Collapse model library'}
+          className="absolute inset-y-0 right-0 z-20 w-1.5 border-x border-[var(--line)] bg-[var(--panel)] transition-colors hover:bg-[var(--signal-soft)]"
+        />
     </aside>
   );
 }
 
 type ChatSidebarProps = {
+  headerActions: ReactNode;
+  executionTrace: string;
+  stopJob: () => Promise<void>;
+  sessions: ChatSession[];
+  activeSessionId: string;
+  onNewSession: () => void;
+  onSelectSession: (id: string) => void;
+  sessionsReady: boolean;
+  storageWarning: boolean;
+  activeSoftware: string;
+  onSelectSoftware: (id: string) => void;
+  messages: { role: 'user' | 'assistant'; text: string }[];
   prompt: string;
   setPrompt: (value: string) => void;
   running: boolean;
   submit: () => void;
   targets: string;
   selectedCount: number;
-  safeMode: boolean;
   jobId: string;
-  latestLog: string;
-  taskStatus: TaskStatus;
   language: Language;
-  modelCount: number;
-  objectCount: number;
+  onDeleteSession: (id: string) => void;
 };
 
 function ChatSidebar({
+  headerActions,
+  executionTrace,
+  stopJob,
+  sessions,
+  activeSessionId,
+  onNewSession,
+  onDeleteSession,
+  onSelectSession,
+  sessionsReady,
+  storageWarning,
+  activeSoftware,
+  onSelectSoftware,
+  messages,
   prompt,
   setPrompt,
   running,
   submit,
   targets,
   selectedCount,
-  safeMode,
   jobId,
-  latestLog,
-  taskStatus,
   language,
-  modelCount,
-  objectCount,
 }: ChatSidebarProps) {
-  const statusLabel =
-    taskStatus === 'running'
-      ? language === 'zh'
-        ? '正在处理模型指令'
-        : 'Processing model command'
-      : taskStatus === 'success'
-        ? language === 'zh'
-          ? '任务已进入安全队列'
-          : 'Task added to safe queue'
-        : taskStatus === 'error'
-          ? language === 'zh'
-            ? '任务需要检查'
-            : 'Task needs review'
-          : language === 'zh'
-            ? '等待你的指令'
-            : 'Waiting for your command';
-
   return (
     <aside
       className="flex min-h-[700px] min-w-0 flex-col overflow-hidden bg-[var(--panel)]"
-      aria-label={language === 'zh' ? '阿迪对话侧栏' : 'Adify chat sidebar'}
+      aria-label={language === 'zh' ? 'Adify对话侧栏' : 'Adify chat sidebar'}
     >
-      <div className="flex h-12 items-center border-b border-[var(--line)] px-4">
+      <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--line)] px-3">
         <div className="flex items-center justify-between gap-3">
           <p className="font-mono text-xs tracking-[0.16em] text-[var(--signal)]">
-            {language === 'zh' ? '阿迪' : 'Adify'}
+            Adify
           </p>
           <span
             className={`size-2 rounded-full ${running ? 'animate-pulse bg-[var(--signal)]' : 'bg-[var(--soft-text)]'}`}
           />
         </div>
+        {headerActions}
       </div>
 
+      <div className="grid grid-cols-2 gap-px border-y border-[var(--line)] bg-[var(--line)]" aria-label={language === 'zh' ? '软件对话切换' : 'Software conversations'}>
+        {appCatalog.map((software) => (
+          <button key={software.id} type="button" disabled={running} onClick={() => onSelectSoftware(software.id)} aria-pressed={activeSoftware === software.id}
+            className={`flex h-10 items-center justify-center gap-2 text-xs disabled:opacity-60 ${activeSoftware === software.id ? 'bg-[var(--signal-soft)] text-[var(--signal)]' : 'bg-[var(--panel)] text-[var(--muted-text)]'}`}>
+            <software.icon className="size-3.5" />{software.name}
+          </button>
+        ))}
+      </div>
+      <div className="flex shrink-0 items-stretch border-b border-[var(--line)] p-0">
+        <select value={activeSessionId} onChange={(event) => onSelectSession(event.target.value)} disabled={running || !sessionsReady}
+          aria-label={language === 'zh' ? '切换会话' : 'Switch conversation'}
+          className="h-9 min-w-0 flex-1 rounded-none border-0 border-r border-[var(--line)] bg-[var(--workspace)] px-2 text-xs text-[var(--text)] disabled:opacity-50">
+          {sessions.map((session, index) => <option key={session.id} value={session.id}>{session.title || (language === 'zh' ? `新会话 ${index + 1}` : `New conversation ${index + 1}`)}</option>)}
+        </select>
+        <button
+          type="button"
+          onClick={() => onDeleteSession(activeSessionId)}
+          disabled={running || !sessionsReady}
+          aria-label={language === 'zh' ? '删除当前会话' : 'Delete current conversation'}
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-none border-0 border-r border-[var(--line)] text-[var(--muted-text)] hover:text-[var(--danger)] disabled:opacity-40"
+        >
+          <Trash2 className="size-3.5" />
+        </button>
+        <button type="button" onClick={onNewSession} disabled={running || !sessionsReady}
+          className="h-9 shrink-0 rounded-none border-0 px-2 text-xs text-[var(--signal)] hover:bg-[var(--signal-soft)] disabled:opacity-50">
+          {language === 'zh' ? '＋ 新建会话' : '+ New chat'}
+        </button>
+      </div>
+      {storageWarning ? <p className="px-3 pt-2 text-xs text-[var(--danger)]">{language === 'zh' ? '本地会话保存不可用，请暂勿关闭窗口。' : 'Local saving unavailable. Keep this window open.'}</p> : null}
       <div
-        className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3"
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto p-0 [&>div]:shrink-0 [&>details]:shrink-0"
         aria-live="polite"
       >
-        <div className="max-w-[92%] rounded-xl rounded-tl-sm border border-[var(--line)] bg-[var(--raised)] px-3.5 py-3 text-sm leading-6 text-[var(--text)]">
-          <p>
-            {language === 'zh'
-              ? `我是阿迪。已载入 ${modelCount} 个模型，你可以直接描述要旋转、约束或调整的部件。`
-              : `I am Adify. ${modelCount} model${modelCount === 1 ? '' : 's'} loaded—describe the part you want to rotate, constrain, or adjust.`}
-          </p>
-          <p className="mt-2 font-mono text-[10px] text-[var(--soft-text)]">
-            {language === 'zh'
-              ? `${objectCount} 个对象`
-              : `${objectCount} Objects`}
-          </p>
-        </div>
-
-        <div className="ml-auto max-w-[92%] rounded-xl rounded-tr-sm bg-[var(--signal-soft)] px-3.5 py-3 text-sm leading-6 text-[var(--text)]">
+        <div className="w-full border-b border-[var(--line)] bg-[var(--signal-soft)] px-3.5 py-3 text-sm leading-6 text-[var(--text)]">
           {language === 'zh' ? '当前目标：' : 'Current target: '}
           {targets}
         </div>
-
-        <div className="mt-auto rounded-xl border border-[var(--line)] bg-[var(--workspace)] p-3">
-          <div className="flex items-center justify-between gap-3 font-mono text-[10px] text-[var(--soft-text)]">
-            <span>{statusLabel}</span>
-            <span>
-              {language === 'zh'
-                ? `安全 / ${safeMode ? '开启' : '关闭'}`
-                : `Safe / ${safeMode ? 'On' : 'Off'}`}
-            </span>
+        {messages.map((message, index) => (
+          <div key={index} className={`w-full whitespace-pre-wrap break-words border-b border-[var(--line)] px-3 py-2 text-sm leading-6 ${message.role === 'user' ? 'bg-[var(--signal-soft)]' : 'bg-[var(--raised)]'}`}>
+            {message.text}
           </div>
-          <p
-            className={`mt-2 text-xs leading-5 ${taskStatus === 'error' ? 'text-[var(--danger)]' : 'text-[var(--muted-text)]'}`}
-          >
-            {latestLog}
-          </p>
-          <p className="mt-2 truncate font-mono text-[9px] text-[var(--soft-text)]">
-            {language === 'zh' ? '任务' : 'Job'} / {jobId}
-          </p>
-        </div>
+        ))}
+        {executionTrace ? <details className="border-b border-[var(--line)] bg-[var(--workspace)] p-3 text-xs">
+          <summary className="cursor-pointer text-[var(--signal)]">{language === 'zh' ? '查看最近执行指令与结果' : 'Recent commands and results'}</summary>
+          <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all font-mono leading-5 text-[var(--muted-text)]">{executionTrace}</pre>
+        </details> : null}
       </div>
 
-      <div className="border-t border-[var(--line)] bg-[var(--chrome)]">
+      <div className="shrink-0 border-t border-[var(--line)] bg-[var(--chrome)]">
         <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] px-4 py-2 font-mono text-[10px] text-[var(--soft-text)]">
           <span className="flex min-w-0 items-center gap-2">
             <Command className="size-3.5 shrink-0 text-[var(--signal)]" />
@@ -1896,45 +2084,24 @@ function ChatSidebar({
               : 'Describe the model you want to create or modify…'
           }
         />
-        <div className="border-t border-[var(--line)] p-3">
+        <div className="border-t border-[var(--line)] p-0">
+          {running ? <button type="button" disabled={!jobId.startsWith('JOB-')} onClick={() => void stopJob().catch(() => undefined)} className="h-9 w-full rounded-none border-0 border-b border-[var(--danger)] text-xs text-[var(--danger)] disabled:opacity-50">{language === 'zh' ? '停止执行（保留已建对象）' : 'Stop (keep created objects)'}</button> : null}
           <Button
             onClick={submit}
             disabled={running || !prompt.trim() || selectedCount === 0}
-            className="h-11 w-full rounded-lg bg-[var(--signal)] text-[var(--primary-foreground)] hover:brightness-95"
+            className="h-11 w-full rounded-none bg-[var(--signal)] text-[var(--primary-foreground)] hover:brightness-95"
           >
             <Play className="size-4 fill-current" />
             {language === 'zh'
               ? running
-                ? '正在解析空间关系'
+                ? 'AI 正在逐步执行'
                 : '提交空间指令'
               : running
-                ? 'Parsing spatial relations'
+                ? 'AI is executing step by step'
                 : 'Submit command'}
           </Button>
         </div>
       </div>
     </aside>
-  );
-}
-
-function ParameterField({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <label className="space-y-1.5 text-xs text-[var(--muted-text)]">
-      <span>{label}</span>
-      <Input
-        type="number"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className="h-9 rounded-lg border-[var(--line)] bg-[var(--raised)] font-mono text-[var(--text)] focus-visible:border-[var(--signal)] focus-visible:ring-0"
-      />
-    </label>
   );
 }

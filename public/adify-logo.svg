@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 210" fill="#000">
+  <title>Adify</title>
+  <rect x="90" y="0" width="30" height="90" rx="2.5"/>
+  <rect x="90" y="120" width="30" height="90" rx="2.5"/>
+  <rect x="30" y="30" width="30" height="60" rx="2.5"/>
+  <rect x="0" y="90" width="30" height="30" rx="2.5"/>
+  <rect x="30" y="120" width="30" height="60" rx="2.5"/>
+  <rect x="150" y="30" width="30" height="60" rx="2.5"/>
+  <rect x="180" y="90" width="30" height="30" rx="2.5"/>
+  <rect x="150" y="120" width="30" height="60" rx="2.5"/>
+</svg>

@@ -5,15 +5,32 @@ type DesktopAppStatus = {
 };
 
 type DesktopJobInput = {
+  requestId?: string;
   prompt: string;
   targets: string[];
   safeMode: boolean;
+  blenderSession?: string;
 };
 
 type DesktopJob = {
   id: string;
+  requestId?: string;
+  finishedAt?: string;
+  durationMs?: number;
+  createdAt: string;
+  prompt: string;
+  targets: string[];
   status: string;
   message: string;
+  code?: string;
+  model?: string;
+  modelFile?: string;
+  objectCount?: number;
+  layerCount?: number;
+  opened?: boolean;
+  executedCount?: number;
+  objectIds?: string[];
+  events?: { sequence: number; phase: string; text: string; tool?: string; arguments?: unknown; result?: string; time: string }[];
 };
 
 type DesktopModel = {
@@ -39,15 +56,19 @@ interface Window {
   modelingDesktop?: {
     platform: string;
     smokeTest: boolean;
+    getRhinoSnapshot: (revision?: string) => Promise<import('../components/rhino-live-view').RhinoSnapshot | { unchanged: true; revision: string }>;
+    getBlenderSnapshot: (file: string, revision?: string) => Promise<import('../components/rhino-live-view').RhinoSnapshot | { unchanged: true; revision: string }>;
     getStatus: () => Promise<{
       bridge: string;
       mode: string;
       apps: DesktopAppStatus[];
     }>;
     createJob: (input: DesktopJobInput) => Promise<DesktopJob>;
-    getJobs: () => Promise<{ jobs: DesktopJob[] }>;
+    cancelJob: (id: string) => Promise<{ cancelled: boolean }>;
+    getJobs: (query?: { requestId: string; afterSequence?: number }) => Promise<{ jobs: DesktopJob[] }>;
     getModels: () => Promise<{ directory: string; models: DesktopModel[] }>;
     readModel: (fileName: string) => Promise<ArrayBuffer>;
+    deleteModel: (fileName: string) => Promise<{ ok: boolean }>;
     launchApp: (
       appId: 'rhino' | 'blender',
       modelFile?: string,
