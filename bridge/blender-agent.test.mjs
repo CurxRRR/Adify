@@ -88,6 +88,47 @@ await test('safe mode rejects edits and boolean operands outside the task', asyn
   assert.equal(f.calls.filter(call => call.name === 'modify_object').length, 0);
 });
 
+await test('Blender exposes and executes armature, keyframe and cloth tools as verified mutations', async () => {
+  const required = ['create_armature', 'bind_to_armature', 'set_keyframes', 'configure_cloth', 'bake_cloth'];
+  assert.ok(required.every(name => blenderTools.some(tool => tool.name === name)));
+  const outputs = [
+    [action('create_object', { name: 'Skirt', type: 'MESH', vertices: [[0, 0, 1], [1, 0, 1], [1, 0, 0], [0, 0, 0]], faces: [[0, 1, 2, 3]] })],
+    [action('create_armature', { name: 'Dance rig', bones: [{ name: 'root', head: [0, 0, 0], tail: [0, 0, 1] }] })],
+    [action('bind_to_armature', { armatureId: 'rig-id', meshIds: ['mesh-id'], method: 'AUTOMATIC' })],
+    [action('set_keyframes', { targetId: 'rig-id', frameStart: 1, frameEnd: 20, keyframes: [{ frame: 1, bone: 'root', rotation: [0, 0, 0] }, { frame: 20, bone: 'root', rotation: [0, 0, 20] }] })],
+    [action('configure_cloth', { id: 'mesh-id', pinVertices: [0, 1], frameStart: 1, frameEnd: 20 })],
+    [action('bake_cloth', { id: 'mesh-id', frameStart: 1, frameEnd: 20 })],
+    [final],
+  ];
+  const f = fixture(outputs, (name) => {
+    if (name === 'create_object') return text({ success: true, id: 'mesh-id' });
+    if (name === 'create_armature') return text({ success: true, id: 'rig-id' });
+    if (name === 'save_document') return text({ saved: true, object_count: 2, animation_count: 1, cloth_count: 1, baked_cloth_count: 1 });
+    return text({ success: true });
+  });
+  const result = await runBlenderAgent({ prompt: 'Create a rigged dancer with a simulated skirt', safeMode: true }, f.options);
+  assert.equal(result.executedCount, 6);
+  assert.deepEqual(result.objectIds.sort((left, right) => left.localeCompare(right)), ['mesh-id', 'rig-id']);
+  assert.deepEqual(f.calls.filter(call => required.includes(call.name)).map(call => call.name), required);
+  assert.match(f.requests[0].instructions, /真实布料解算/);
+});
+
+await test('safe mode rejects foreign armatures, animation targets and cloth colliders before dispatch', async () => {
+  for (const attempted of [
+    action('bind_to_armature', { armatureId: 'foreign-rig', meshIds: ['mesh-id'] }),
+    action('set_keyframes', { targetId: 'foreign-rig', keyframes: [{ frame: 1, rotation: [0, 0, 0] }] }),
+    action('configure_cloth', { id: 'mesh-id', collisionIds: ['foreign-body'] }),
+    action('bake_cloth', { id: 'foreign-skirt' }),
+  ]) {
+    const f = fixture([[action('create_object', { name: 'Mesh', type: 'BOX' })], [attempted], [final]], (name) => {
+      if (name === 'create_object') return text({ success: true, id: 'mesh-id' });
+      return text(name === 'save_document' ? { saved: true, object_count: 1 } : { success: true });
+    });
+    await assert.rejects(runBlenderAgent({ prompt: 'Animate safely', safeMode: true }, f.options), /失败或未执行/);
+    assert.equal(f.calls.filter(call => call.name === attempted.name).length, 0);
+  }
+});
+
 await test('job publishes the empty blend filename before modeling, locks concurrent work, and can be cancelled', async () => {
   let started;
   const ready = new Promise(resolve => { started = resolve; });
@@ -121,19 +162,20 @@ await test('continue editing mode instructs reviewing the existing scene and dro
   assert.doesNotMatch(instructions, /安全模式/);
 });
 
-await test('a continued conversation resumes the same Blender file and relaxes safe mode', async () => {
+await test('a loaded Blender model continues in the same conversation and relaxes safe mode', async () => {
   let received;
-  const job = await createJob({ targets: ['blender'], prompt: '把房子改成红色', safeMode: true, blenderSession: 'conversation-1' }, {
-    prepareBlender: async ({ blenderSession }) => {
+  const job = await createJob({ targets: ['blender'], prompt: '给人物绑定骨骼', safeMode: true, blenderSession: 'conversation-1', blenderModelFile: '人物模型.blend' }, {
+    prepareBlender: async ({ blenderSession, blenderModelFile }) => {
       assert.equal(blenderSession, 'conversation-1');
-      return { modelFile: 'Blender-JOB-OLDFILE.blend', connect: async () => {}, continued: true };
+      assert.equal(blenderModelFile, '人物模型.blend');
+      return { modelFile: blenderModelFile, connect: async () => {}, continued: true };
     },
     blenderAgent: async (input) => {
       received = input;
       return { status: 'executed', executedCount: 2, message: '已修改' };
     },
   });
-  assert.equal(job.modelFile, 'Blender-JOB-OLDFILE.blend');
+  assert.equal(job.modelFile, '人物模型.blend');
   assert.equal(received.continueEditing, true);
   assert.equal(received.safeMode, false);
   assert.ok(job.events.some((event) => event.text.includes('继续编辑')));

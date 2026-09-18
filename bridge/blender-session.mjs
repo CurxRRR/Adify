@@ -45,23 +45,34 @@ export async function readBlenderPreview(directory, file, revision) {
   return data.revision === revision ? { unchanged: true, revision } : data;
 }
 
-export async function prepareBlenderSession({ executable, directory, jobId, signal, launch = spawn }) {
+export async function prepareBlenderSession({ executable, directory, jobId, modelFile: requestedModelFile, signal, launch = spawn }) {
   if (!executable) throw new Error('未找到 Blender，请安装 Blender 或配置 BLENDER_EXE');
-  if (!/^JOB-[A-F0-9]+$/.test(jobId)) throw new Error('Invalid Blender task ID');
   if (signal?.aborted) throw new Error('已停止等待 Blender 启动');
   await mkdir(directory, { recursive: true });
-  const modelFile = `Blender-${jobId}.blend`;
+  const continued = requestedModelFile !== undefined;
+  if (continued && typeof requestedModelFile !== 'string') throw new Error('Invalid Blender model file');
+  if (!continued && !/^JOB-[A-F0-9]+$/.test(jobId)) throw new Error('Invalid Blender task ID');
+  const modelFile = continued ? path.basename(requestedModelFile) : `Blender-${jobId}.blend`;
   const file = resolveBlendFile(directory, modelFile);
-  try { await access(file); throw new Error('任务文件已存在，不能覆盖'); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  if (continued) {
+    if (modelFile !== requestedModelFile) throw new Error('Invalid Blender model file');
+    try { await access(file); } catch (error) { if (error.code === 'ENOENT') throw new Error('要加载的 Blender 模型不存在'); throw error; }
+  } else {
+    try { await access(file); throw new Error('任务文件已存在，不能覆盖'); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
   // Blender cannot execute a Python file inside Electron's asar archive.
   const runtime = path.join(directory, '.adify-blender-runtime.py');
   await copyFile(fileURLToPath(new URL('./blender-runtime.py', import.meta.url)), runtime);
   const token = randomBytes(32).toString('hex');
   if (signal?.aborted) throw new Error('已停止等待 Blender 启动');
-  const child = launch(executable, ['--factory-startup', '--disable-autoexec', '--python', runtime], {
+  try { await unlink(file + '.ready.json'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  const launchArguments = continued
+    ? ['--disable-autoexec', file, '--python', runtime]
+    : ['--factory-startup', '--disable-autoexec', '--python', runtime];
+  const child = launch(executable, launchArguments, {
     detached: true, stdio: 'ignore', windowsHide: false,
-    env: { ...process.env, ADIFY_BLENDER_FILE: file, ADIFY_BLENDER_TOKEN: token },
+    env: { ...process.env, ADIFY_BLENDER_FILE: file, ADIFY_BLENDER_TOKEN: token, ADIFY_BLENDER_EXISTING: continued ? '1' : '0' },
   });
   let launchError, exited = false;
   child.once('error', error => { launchError = error; });
@@ -77,7 +88,7 @@ export async function prepareBlenderSession({ executable, directory, jobId, sign
       if (!Number.isInteger(ready.port) || ready.port < 1 || ready.port > 65535) throw new Error('Invalid Blender endpoint');
       const endpoint = { port: ready.port, token };
       sessions.set(modelFile, { child, endpoint });
-      return { modelFile, pid: child.pid, connect: (options) => connectBlenderMcp(endpoint, { signal: options?.signal ?? signal }) };
+      return { modelFile, pid: child.pid, continued, connect: (options) => connectBlenderMcp(endpoint, { signal: options?.signal ?? signal }) };
     }
     await new Promise(resolve => setTimeout(resolve, 500));
   }

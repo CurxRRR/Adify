@@ -62,11 +62,13 @@ npm.cmd run electron:smoke:packaged
 
 使用 `npm.cmd run electron:dev` 启动桌面版，选择 Blender 对话并提交创建指令。每次提交都会启动独立 Blender 窗口，创建 `models/Blender-JOB-*.blend`，通过内置 MCP 工具逐步创建、检查和修改对象。已有 Blender 窗口不会被清空。此流程无需手动安装插件或点击启动 MCP；自动查找系统安装的 Blender，也支持环境变量 `BLENDER_EXE`。
 
-空白文件创建后自动加入模型列表并显示在自由窗口中。每次建模操作都会保存 `.blend` 和几何预览；主视窗与三个观察视角约每秒读取一次预览。预览显示网格、变换和基本颜色，不是 Blender 的最终渲染。可使用基本体、自定义网格、倒角、细分和布尔运算。任务停止或失败后保留已保存的模型，重新启动 Adify 后仍可从列表载入。每次新指令创建新文件，目前不续改前一任务文件。
+空白文件创建后自动加入模型列表并显示在自由窗口中。也可以在模型列表底部点击“导入 3DM / Blender 模型”，选择外部 `.blend`；文件会先复制进 Adify 模型目录，再以受管 MCP 会话打开。当前对话会记住已载入的 Blender 文件，后续建模、骨骼和动画指令复用同一个文件与 Blender 窗口，不再创建空白工程；只有未载入模型的新对话才创建新文件。如果 Blender 窗口已关闭，下一条指令会重新打开同一文件继续编辑。
+
+每次建模操作都会保存 `.blend` 和几何预览；主视窗与三个观察视角约每秒读取一次预览。预览显示网格、变换和基本颜色，不是 Blender 的最终渲染。可使用基本体、自定义网格、倒角、细分和布尔运算，也支持创建骨架、自动/包络骨骼绑定、物体与姿态骨骼关键帧、布料固定点/碰撞/自碰撞设置及最长 500 帧的布料缓存烘焙。动画和布料解算保存在 `.blend` 中并可在 Blender 时间轴播放；Adify 的轻量几何预览只显示当前帧，不替代 Blender 动画播放。任务停止或失败后保留已保存的模型，重新启动 Adify 后仍可从列表载入。
 
 任务需要已有 AI 配置中的接口支持工具调用。浏览器版不支持自动启动 Blender。修改后台后需要完整关闭并重新启动桌面版。
 
-验证：`node --test bridge/blender-agent.test.mjs`；`node scripts/test-blender-live.mjs` 会使用固定工具调用在本机 Blender 中创建测试模型，验证逐步预览和文件重新打开，不调用付费 AI 接口。测试文件保存在 `outputs/`，测试完成后关闭测试创建的 Blender 窗口。
+验证：`node --test bridge/blender-agent.test.mjs`；`node scripts/test-blender-live.mjs` 会使用固定工具调用在本机 Blender 中创建测试模型，验证逐步预览和文件重新打开；`node scripts/test-blender-animation-live.mjs` 进一步验证骨架、自动权重、姿态关键帧和布料缓存烘焙；`node scripts/test-blender-existing-live.mjs` 验证载入已有角色后在原文件中继续绑定和设置动画。实时测试都不调用付费 AI 接口，测试文件保存在 `outputs/`，测试完成后关闭测试创建的 Blender 窗口。
 
 Electron 主进程会检测以下本机端口：
 

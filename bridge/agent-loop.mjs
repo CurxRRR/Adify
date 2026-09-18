@@ -2,9 +2,20 @@ import { isDeepStrictEqual } from 'node:util';
 import { requestLlmJson } from './llm-request.mjs';
 import { mcpFailure, mcpText } from './rhino-mcp.mjs';
 
-const mutations = new Set(['create_object', 'modify_object']);
+const mutations = new Set(['create_object', 'modify_object', 'create_armature', 'bind_to_armature', 'set_keyframes', 'configure_cloth', 'bake_cloth']);
+const creations = new Set(['create_object', 'create_armature']);
 const maxBatchSize = 4;
 const toolError = (text) => ({ isError: true, content: [{ type: 'text', text }] });
+
+function mutationObjectIds(target, name, args) {
+  if (name === 'modify_object') return [args.id, ...(target === 'Blender' && args.modifier?.targetId ? [args.modifier.targetId] : [])];
+  if (target !== 'Blender') return [];
+  if (name === 'bind_to_armature') return [args.armatureId, ...(Array.isArray(args.meshIds) ? args.meshIds : [])];
+  if (name === 'set_keyframes') return [args.targetId];
+  if (name === 'configure_cloth') return [args.id, ...(Array.isArray(args.collisionIds) ? args.collisionIds : [])];
+  if (name === 'bake_cloth') return [args.id];
+  return [];
+}
 
 function structuredPayload(result) {
   let structured = result?.structuredContent;
@@ -161,7 +172,7 @@ export async function runModelingAgent(input, { config, request, connect, emit, 
           const args = JSON.parse(action.arguments);
           if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('工具参数必须是 JSON 对象');
           if (!availableNames.has(action.name)) throw new Error('该工具不在允许的建模工具列表内');
-          if (action.name === 'modify_object' && input.safeMode !== false && (!ownedIds.has(args.id) || (target === 'Blender' && args.modifier?.targetId && !ownedIds.has(args.modifier.targetId)))) throw new Error('安全模式只允许通过ID修改本任务新建对象');
+          if (input.safeMode !== false && mutationObjectIds(target, action.name, args).some((id) => typeof id !== 'string' || !ownedIds.has(id))) throw new Error('安全模式只允许修改、绑定或模拟本任务新建对象');
           return { action, args };
         } catch (error) { return { action, error: error.message }; }
       });
@@ -196,7 +207,7 @@ export async function runModelingAgent(input, { config, request, connect, emit, 
           recoveryNeeded = false;
           recoveryNudged = false;
         }
-        if (action.name === 'create_object') {
+        if (creations.has(action.name)) {
           const created = toolPayload(toolResult);
           if (typeof created?.id !== 'string' || !created.id.trim() || created.success === false || ownedIds.has(created.id)) throw new Error('创建调用未返回有效的新对象ID，执行结果需要人工检查；不会重复创建。');
           ownedIds.add(created.id);

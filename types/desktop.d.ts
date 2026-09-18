@@ -10,6 +10,7 @@ type DesktopJobInput = {
   targets: string[];
   safeMode: boolean;
   blenderSession?: string;
+  blenderModelFile?: string;
 };
 
 type DesktopJob = {
@@ -67,6 +68,8 @@ interface Window {
     cancelJob: (id: string) => Promise<{ cancelled: boolean }>;
     getJobs: (query?: { requestId: string; afterSequence?: number }) => Promise<{ jobs: DesktopJob[] }>;
     getModels: () => Promise<{ directory: string; models: DesktopModel[] }>;
+    importModel: () => Promise<{ cancelled: boolean; ok?: boolean; file?: string; imported?: boolean }>;
+    loadBlenderModel: (blenderSession: string, modelFile: string) => Promise<{ ok: boolean; modelFile: string; pid: number; reused: boolean }>;
     readModel: (fileName: string) => Promise<ArrayBuffer>;
     deleteModel: (fileName: string) => Promise<{ ok: boolean }>;
     launchApp: (

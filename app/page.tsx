@@ -9,6 +9,7 @@ import {
   Command,
   Cuboid,
   ExternalLink,
+  FolderInput,
   Layers3,
   LoaderCircle,
   Moon,
@@ -80,6 +81,7 @@ type ModelingJobInput = {
   targets: string[];
   safeMode: boolean;
   blenderSession?: string;
+  blenderModelFile?: string;
 };
 type TaskStatus = 'idle' | 'running' | 'success' | 'error';
 type Language = 'zh' | 'en';
@@ -94,6 +96,7 @@ type ModelContext = {
 };
 
 const BRIDGE_URL = 'http://127.0.0.1:8765';
+const LEGACY_DEFAULT_PROMPT = '用 Blender 建一个两层现代别墅，包含落地窗、露台、泳池和庭院。';
 
 export default function Home() {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
@@ -107,9 +110,7 @@ export default function Home() {
   } | null>(null);
   const [selected, setSelected] = useState<string[]>(['blender']);
   const [safeMode, setSafeMode] = useState(true);
-  const [prompt, setPrompt] = useState(
-    '用 Blender 建一个两层现代别墅，包含落地窗、露台、泳池和庭院。',
-  );
+  const [prompt, setPrompt] = useState('');
   const [running, setRunning] = useState(false);
   const submissionInFlight = useRef(false);
   const [taskStatus, setTaskStatus] = useState<TaskStatus>('idle');
@@ -152,15 +153,16 @@ export default function Home() {
           if (validSessions && validMessages && validDrafts) {
             const restored = saved.sessions as ChatSession[];
             const active = Object.fromEntries(appCatalog.map((app) => [app.id, restored.find((session) => session.software === app.id && session.id === saved.activeSessions?.[app.id])?.id || restored.find((session) => session.software === app.id)?.id || app.id]));
+            const restoredDrafts = Object.fromEntries(Object.entries(saved.drafts as Record<string, string>).map(([id, draft]) => [id, draft === LEGACY_DEFAULT_PROMPT ? '' : draft]));
             setSessions([...restored, ...appCatalog.filter((app) => !restored.some((session) => session.software === app.id)).map((app) => ({ id: app.id, software: app.id, title: '' }))]);
             setActiveSessions(active);
-            setDrafts(saved.drafts);
+            setDrafts(restoredDrafts);
             setConversations(saved.conversations);
             if (saved.sessionModelFiles && typeof saved.sessionModelFiles === 'object') {
               setSessionModelFiles(Object.fromEntries(Object.entries(saved.sessionModelFiles)
                 .filter(([id, files]) => restored.some(session => session.id === id) && Array.isArray(files) && files.every(file => typeof file === 'string'))) as Record<string, string[]>);
             }
-            setPrompt(saved.drafts[active.rhino] || '');
+            setPrompt(restoredDrafts[active.rhino] || '');
           }
         }
       } catch {
@@ -413,6 +415,55 @@ export default function Home() {
     });
   };
 
+  const activateLibraryModel = async (model: DesktopModel) => {
+    const desktop = window.modelingDesktop;
+    if (model.file.toLowerCase().endsWith('.blend')) {
+      if (!desktop?.loadBlenderModel) {
+        addLog('warn', language === 'zh' ? '加载 Blender 模型需要重启桌面版' : 'Restart the desktop app to load Blender models');
+        return;
+      }
+      try {
+        addLog('active', language === 'zh' ? `正在载入「${model.nameZh}」并连接 Blender…` : `Loading "${model.name}" and connecting Blender…`);
+        const result = await desktop.loadBlenderModel(activeSessionId, model.file);
+        addLog('good', language === 'zh'
+          ? `已载入「${model.nameZh}」；后续指令将${result.reused ? '继续使用当前' : '使用这个'} Blender 窗口`
+          : `Loaded "${model.name}"; later commands will reuse ${result.reused ? 'the current' : 'this'} Blender window`);
+        void refreshStatus();
+      } catch (error) {
+        addLog('warn', error instanceof Error ? error.message : language === 'zh' ? 'Blender 模型加载失败' : 'Failed to load Blender model');
+        return;
+      }
+    }
+    setSessionModelFiles(current => ({ ...current, [activeSessionId]: [model.file] }));
+    setModelRevision(current => current + 1);
+  };
+
+  const loadLibraryModel = (modelId: string) => {
+    const model = models.find(item => item.id === modelId);
+    if (model) void activateLibraryModel(model);
+  };
+
+  const importModel = async () => {
+    const desktop = window.modelingDesktop;
+    if (!desktop?.importModel) {
+      addLog('warn', language === 'zh' ? '导入模型需要重启桌面版' : 'Restart the desktop app to import models');
+      return;
+    }
+    try {
+      const imported = await desktop.importModel();
+      if (imported.cancelled || !imported.file) return;
+      const catalog = await desktop.getModels();
+      setModels(catalog.models);
+      setModelDirectory(catalog.directory);
+      const model = catalog.models.find(item => item.file === imported.file);
+      if (!model) throw new Error(language === 'zh' ? '导入完成，但模型目录尚未刷新' : 'Imported, but the model library did not refresh');
+      addLog('good', language === 'zh' ? `已导入模型「${model.nameZh}」` : `Imported model "${model.name}"`);
+      await activateLibraryModel(model);
+    } catch (error) {
+      addLog('warn', error instanceof Error ? error.message : language === 'zh' ? '模型导入失败' : 'Failed to import model');
+    }
+  };
+
   useEffect(() => {
     const modelContext = (
       document as Document & { modelContext?: ModelContext }
@@ -457,14 +508,15 @@ export default function Home() {
               task.targets.filter((target) => typeof target === 'string'),
             );
             setSafeMode(task.safeMode);
-            return createJob({ ...task, blenderSession: activeSessionId });
+            const blenderModelFile = task.targets.length === 1 && task.targets[0] === 'blender' && loadedModel?.file.toLowerCase().endsWith('.blend') ? loadedModel.file : undefined;
+            return createJob({ ...task, blenderSession: activeSessionId, blenderModelFile });
           },
         },
         { signal: controller.signal },
       ),
     ).catch(() => undefined);
     return () => controller.abort();
-  }, [createJob, activeSessionId]);
+  }, [createJob, activeSessionId, loadedModel]);
 
   const switchSession = (software: string, id: string) => {
     if (running || !sessionsReady || activeSessionId === id) return;
@@ -622,7 +674,8 @@ export default function Home() {
       language === 'zh' ? '正在验证建模指令…' : 'Validating model command…',
     );
     try {
-      const submitted = createJob({ requestId, prompt: prompt.trim(), targets: selected, safeMode, blenderSession: sessionId }, progressCompletion);
+      const blenderModelFile = selected.length === 1 && selected[0] === 'blender' && loadedModel?.file.toLowerCase().endsWith('.blend') ? loadedModel.file : undefined;
+      const submitted = createJob({ requestId, prompt: prompt.trim(), targets: selected, safeMode, blenderSession: sessionId, blenderModelFile }, progressCompletion);
       setPrompt('');
       const result = await submitted;
       setConversations((current) => ({ ...current, [sessionId]: [...(current[sessionId] || []), { role: 'assistant', text: result.message || 'AI 方案已生成' }] }));
@@ -804,12 +857,8 @@ export default function Home() {
             models={models}
             loadedModelIds={loadedModels.map((model) => model.id)}
             modelDirectory={modelDirectory}
-            onLoadModel={(modelId) => {
-              const model = models.find((item) => item.id === modelId);
-              if (!model) return;
-              setSessionModelFiles(current => ({ ...current, [activeSessionId]: [model.file] }));
-              setModelRevision((current) => current + 1);
-            }}
+            onLoadModel={loadLibraryModel}
+            onImportModel={() => void importModel()}
             onLoadAllModels={() => {
               const rhinoModels = models.filter(model => model.file.toLowerCase().endsWith('.3dm'));
               if (!rhinoModels.length) return;
@@ -1757,6 +1806,7 @@ type ModelLibraryPanelProps = {
   loadedModelIds: string[];
   modelDirectory: string;
   onLoadModel: (modelId: string) => void;
+  onImportModel: () => void;
   onLoadAllModels: () => void;
   onDeleteModel: (modelId: string) => void;
   collapsed: boolean;
@@ -1769,6 +1819,7 @@ function ModelLibraryPanel({
   loadedModelIds,
   modelDirectory,
   onLoadModel,
+  onImportModel,
   onLoadAllModels,
   onDeleteModel,
   collapsed,
@@ -1908,6 +1959,15 @@ function ModelLibraryPanel({
           </div>
         </div>
         <div className="grid shrink-0 grid-cols-2 gap-px bg-[var(--line)]">
+          <Button
+            type="button"
+            onClick={onImportModel}
+            variant="outline"
+            className="col-span-2 h-10 rounded-none border-0 bg-[var(--raised)] px-2 text-xs text-[var(--text)] hover:bg-[var(--signal-soft)]"
+          >
+            <FolderInput className="size-4" />
+            {language === 'zh' ? '导入 3DM / Blender 模型' : 'Import 3DM / Blender Model'}
+          </Button>
           <Button
             type="button"
             onClick={loadSelectedModel}
@@ -2080,8 +2140,8 @@ function ChatSidebar({
           className="min-h-32 resize-none rounded-none border-0 bg-[var(--workspace)] px-4 py-3 text-sm leading-6 text-[var(--text)] shadow-none focus-visible:ring-0"
           placeholder={
             language === 'zh'
-              ? '描述你希望创建或修改的模型……'
-              : 'Describe the model you want to create or modify…'
+              ? '描述你希望的……'
+              : 'Describe what you want…'
           }
         />
         <div className="border-t border-[var(--line)] p-0">

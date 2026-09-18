@@ -6,14 +6,31 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { createSharedConnector } from './rhino-mcp.mjs';
 
 const vector = { type: 'array', items: { type: 'number', minimum: -100000, maximum: 100000 }, minItems: 3, maxItems: 3 };
+const rotation = { ...vector, description: 'Euler XYZ rotation in degrees.' };
+const scale = { type: 'array', items: { type: 'number', minimum: -1000, maximum: 1000 }, minItems: 3, maxItems: 3 };
+const objectIds = { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, maxItems: 64, uniqueItems: true };
 const transform = {
   location: { ...vector, description: 'Object center in world coordinates, meters.' },
   dimensions: { ...vector, items: { type: 'number', exclusiveMinimum: 0, maximum: 100000 }, description: 'Full width, depth, height in meters. For custom MESH use authored vertices.' },
-  rotation: { ...vector, description: 'Euler XYZ rotation in degrees.' },
+  rotation,
   color: { ...vector, items: { type: 'number', minimum: 0, maximum: 1 }, description: 'RGB color, each component 0–1.' },
   smooth: { type: 'boolean' },
 };
 const schema = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
+const bone = schema({
+  name: { type: 'string', minLength: 1, maxLength: 80 },
+  head: { ...vector, description: 'Bone head in armature-local meters.' },
+  tail: { ...vector, description: 'Bone tail in armature-local meters; it must differ from head.' },
+  parent: { type: 'string', minLength: 1, maxLength: 80 },
+  connected: { type: 'boolean' },
+}, ['name', 'head', 'tail']);
+const keyframe = schema({
+  frame: { type: 'integer', minimum: 0, maximum: 10000 },
+  bone: { type: 'string', minLength: 1, maxLength: 80, description: 'Optional pose bone name. Omit to animate the object itself.' },
+  location: { ...vector, description: 'Object transform or pose-bone local translation.' },
+  rotation,
+  scale,
+}, ['frame']);
 export const blenderTools = [
   { name: 'get_document_summary', description: 'Read this Blender task document, its units and all actual object IDs, dimensions and bounds.', inputSchema: schema({}) },
   { name: 'get_object_info', description: 'Inspect an existing Blender object by its returned ID.', inputSchema: schema({ id: { type: 'string' } }, ['id']) },
@@ -27,6 +44,50 @@ export const blenderTools = [
   { name: 'modify_object', description: 'Change one object from this document by ID. Supports transforms, color, smooth shading, bevel, subdivision and boolean modifiers. A boolean hides its operand but preserves it. Saves and updates the preview.', inputSchema: schema({
     id: { type: 'string' }, ...transform,
     modifier: schema({ type: { type: 'string', enum: ['BEVEL', 'SUBSURF', 'BOOLEAN'] }, width: { type: 'number', exclusiveMinimum: 0, maximum: 100 }, levels: { type: 'integer', minimum: 1, maximum: 2 }, targetId: { type: 'string' }, operation: { type: 'string', enum: ['DIFFERENCE', 'UNION', 'INTERSECT'] } }, ['type']),
+  }, ['id']) },
+  { name: 'create_armature', description: 'Create a Blender armature from named bones. Bone head/tail coordinates are local to the armature; parent names must be present in this call. Returns the real armature object ID. Create the armature before binding meshes or adding pose keyframes.', inputSchema: schema({
+    name: { type: 'string', minLength: 1, maxLength: 120 },
+    bones: { type: 'array', items: bone, minItems: 1, maxItems: 128 },
+    location: transform.location,
+    rotation,
+    display: { type: 'string', enum: ['OCTAHEDRAL', 'STICK', 'BBONE', 'ENVELOPE', 'WIRE'] },
+  }, ['name', 'bones']) },
+  { name: 'bind_to_armature', description: 'Parent one or more mesh objects to an armature and add deformation weights. AUTOMATIC is suitable for character body parts; ENVELOPE derives weights from bone envelopes; EMPTY creates named empty groups for later manual weighting.', inputSchema: schema({
+    armatureId: { type: 'string' },
+    meshIds: objectIds,
+    method: { type: 'string', enum: ['AUTOMATIC', 'ENVELOPE', 'EMPTY'] },
+  }, ['armatureId', 'meshIds']) },
+  { name: 'set_keyframes', description: 'Insert a batch of real Blender keyframes on an object or on named pose bones. Rotations are XYZ degrees. Bone transforms are pose-local. Use multiple frames for a playable dance cycle; keyframe frame numbers also expand the scene playback range.', inputSchema: schema({
+    targetId: { type: 'string' },
+    keyframes: { type: 'array', items: keyframe, minItems: 1, maxItems: 512 },
+    interpolation: { type: 'string', enum: ['BEZIER', 'LINEAR', 'CONSTANT'] },
+    fps: { type: 'integer', minimum: 1, maximum: 120 },
+    frameStart: { type: 'integer', minimum: 0, maximum: 10000 },
+    frameEnd: { type: 'integer', minimum: 0, maximum: 10000 },
+    previewFrame: { type: 'integer', minimum: 0, maximum: 10000 },
+    clearExisting: { type: 'boolean' },
+  }, ['targetId', 'keyframes']) },
+  { name: 'configure_cloth', description: 'Add or update Blender cloth physics on a mesh. pinVertices creates a full-weight pin group, typically the skirt waistband. collisionIds receive Collision modifiers. Configure the animated armature and pose keyframes before baking cloth.', inputSchema: schema({
+    id: { type: 'string' },
+    pinVertices: { type: 'array', items: { type: 'integer', minimum: 0 }, maxItems: 20000, uniqueItems: true },
+    collisionIds: { ...objectIds, minItems: 0 },
+    quality: { type: 'integer', minimum: 1, maximum: 30 },
+    mass: { type: 'number', exclusiveMinimum: 0, maximum: 100 },
+    airDamping: { type: 'number', minimum: 0, maximum: 10 },
+    tensionStiffness: { type: 'number', minimum: 0, maximum: 10000 },
+    compressionStiffness: { type: 'number', minimum: 0, maximum: 10000 },
+    shearStiffness: { type: 'number', minimum: 0, maximum: 10000 },
+    bendingStiffness: { type: 'number', minimum: 0, maximum: 10000 },
+    damping: { type: 'number', minimum: 0, maximum: 50 },
+    selfCollision: { type: 'boolean' },
+    frameStart: { type: 'integer', minimum: 0, maximum: 10000 },
+    frameEnd: { type: 'integer', minimum: 0, maximum: 10000 },
+  }, ['id']) },
+  { name: 'bake_cloth', description: 'Run and bake the configured Blender cloth simulation cache for one mesh. This is the potentially slow final cloth-solve step; call it only after armature binding, animation keyframes, cloth settings and collision objects are complete.', inputSchema: schema({
+    id: { type: 'string' },
+    frameStart: { type: 'integer', minimum: 0, maximum: 10000 },
+    frameEnd: { type: 'integer', minimum: 0, maximum: 10000 },
+    previewFrame: { type: 'integer', minimum: 0, maximum: 10000 },
   }, ['id']) },
   { name: 'save_document', description: 'Save and verify the Blender task document and its preview.', inputSchema: schema({}) },
 ];
@@ -88,7 +149,7 @@ export async function connectBlenderMcp(endpoint, { signal } = {}) {
   server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal }) => {
     if (!blenderTools.some(tool => tool.name === params.name)) throw new Error('Unknown Blender tool');
     let response;
-    try { response = await sendBlenderCommand(endpoint, params.name, params.arguments || {}, { signal }); }
+    try { response = await sendBlenderCommand(endpoint, params.name, params.arguments || {}, { signal, timeout: params.name === 'bake_cloth' ? 300000 : 90000 }); }
     catch (error) { return { isError: true, content: [{ type: 'text', text: JSON.stringify({ outcomeUnknown: true, error: error.message }) }] }; }
     return { isError: Boolean(response.error), content: [{ type: 'text', text: JSON.stringify(response.error ? response : response.result) }] };
   });
@@ -104,7 +165,7 @@ export async function connectBlenderMcp(endpoint, { signal } = {}) {
     const { tools } = await client.listTools({}, { timeout: 10000, signal: controller.signal });
     // Apply the same ordered dispatch and cancellation cleanup to Blender.
     return await createSharedConnector(async () => ({ tools,
-      call: (name, args, options = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 95000, ...options }), close,
+      call: (name, args, options = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: name === 'bake_cloth' ? 305000 : 95000, ...options }), close,
     }))();
   } catch (error) {
     await close();

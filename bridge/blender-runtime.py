@@ -13,6 +13,7 @@ from mathutils import Vector
 
 MODEL_FILE = os.environ['ADIFY_BLENDER_FILE']
 TOKEN = os.environ['ADIFY_BLENDER_TOKEN']
+OPEN_EXISTING = os.environ.get('ADIFY_BLENDER_EXISTING') == '1'
 READY_FILE = MODEL_FILE + '.ready.json'
 PREVIEW_FILE = MODEL_FILE + '.preview.json'
 DOCUMENT_ID = str(uuid.uuid4())
@@ -33,10 +34,25 @@ def object_id(obj):
 
 def info(obj):
     points = [obj.matrix_world @ Vector(corner) for corner in obj.bound_box]
-    return {'id': object_id(obj), 'name': obj.name, 'type': obj.type,
-            'location': list(obj.location), 'dimensions': list(obj.dimensions),
-            'bounds': [[min(p[i] for p in points) for i in range(3)],
-                       [max(p[i] for p in points) for i in range(3)]]}
+    result = {'id': object_id(obj), 'name': obj.name, 'type': obj.type,
+              'location': list(obj.location), 'dimensions': list(obj.dimensions),
+              'bounds': [[min(p[i] for p in points) for i in range(3)],
+                         [max(p[i] for p in points) for i in range(3)]],
+              'modifiers': [modifier.type for modifier in obj.modifiers]}
+    if obj.parent:
+        result['parentId'] = object_id(obj.parent)
+    if obj.type == 'ARMATURE':
+        result['bones'] = [bone.name for bone in obj.data.bones]
+    if obj.get('adify_keyframe_count'):
+        result['animation'] = {'keyframes': int(obj['adify_keyframe_count']),
+                               'frame_start': int(obj.get('adify_frame_start', 1)),
+                               'frame_end': int(obj.get('adify_frame_end', 250))}
+    cloth = next((modifier for modifier in obj.modifiers if modifier.type == 'CLOTH'), None)
+    if cloth:
+        result['cloth'] = {'configured': True, 'baked': bool(cloth.point_cache.is_baked),
+                           'frame_start': int(cloth.point_cache.frame_start),
+                           'frame_end': int(cloth.point_cache.frame_end)}
+    return result
 
 
 def find_object(identifier):
@@ -53,6 +69,23 @@ def vector(value, default, positive=False):
     if any(isinstance(n, bool) or not isinstance(n, (float, int)) or not math.isfinite(n) or abs(n) > 100000 or (positive and n <= 0) for n in result):
         raise ValueError('Invalid vector values')
     return result
+
+
+def finite_number(value, label, minimum=None, maximum=None, integer=False):
+    valid_type = type(value) is int if integer else isinstance(value, (float, int)) and not isinstance(value, bool)
+    if not valid_type or not math.isfinite(value):
+        raise ValueError(label + ' must be a finite ' + ('integer' if integer else 'number'))
+    if minimum is not None and value < minimum or maximum is not None and value > maximum:
+        raise ValueError(label + ' is outside the supported range')
+    return value
+
+
+def activate_object(obj):
+    if bpy.context.object and bpy.context.object.mode != 'OBJECT':
+        bpy.ops.object.mode_set(mode='OBJECT')
+    bpy.ops.object.select_all(action='DESELECT')
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
 
 
 def appearance(obj, args):
@@ -161,6 +194,296 @@ def modify_object(args):
     return {'success': True, **info(obj)}
 
 
+def create_armature(args):
+    if len(bpy.context.scene.objects) >= 300:
+        raise ValueError('The document object limit is 300')
+    name = args.get('name')
+    bones = args.get('bones')
+    if not isinstance(name, str) or not name.strip() or len(name) > 120:
+        raise ValueError('Name must contain 1–120 characters')
+    if not isinstance(bones, list) or not 1 <= len(bones) <= 128:
+        raise ValueError('Armature must have 1–128 bones')
+    names = set()
+    validated = []
+    for item in bones:
+        if not isinstance(item, dict):
+            raise ValueError('Each bone must be an object')
+        bone_name = item.get('name')
+        if not isinstance(bone_name, str) or not bone_name.strip() or len(bone_name) > 80 or bone_name in names:
+            raise ValueError('Bone names must be unique and contain 1–80 characters')
+        head = vector(item.get('head'), None)
+        tail = vector(item.get('tail'), None)
+        if (Vector(tail) - Vector(head)).length < 0.0001:
+            raise ValueError('Bone head and tail must differ by at least 0.0001 meters')
+        parent = item.get('parent')
+        if parent is not None and (not isinstance(parent, str) or not parent.strip() or len(parent) > 80):
+            raise ValueError('Invalid parent bone name')
+        if 'connected' in item and not isinstance(item['connected'], bool):
+            raise ValueError('connected must be boolean')
+        names.add(bone_name)
+        validated.append((item, head, tail))
+    for item, _, _ in validated:
+        if item.get('parent') is not None and item['parent'] not in names:
+            raise ValueError('Parent bone is not present in this armature')
+        if item.get('parent') == item['name']:
+            raise ValueError('A bone cannot parent itself')
+    location = vector(args.get('location'), [0, 0, 0])
+    rotation = vector(args.get('rotation'), [0, 0, 0])
+    display = args.get('display', 'OCTAHEDRAL')
+    if display not in ('OCTAHEDRAL', 'STICK', 'BBONE', 'ENVELOPE', 'WIRE'):
+        raise ValueError('Unsupported armature display type')
+    armature = bpy.data.armatures.new(name + ' data')
+    obj = bpy.data.objects.new(name, armature)
+    bpy.context.collection.objects.link(obj)
+    obj.location = location
+    obj.rotation_euler = [math.radians(value) for value in rotation]
+    obj.show_in_front = True
+    obj.data.display_type = display
+    activate_object(obj)
+    try:
+        bpy.ops.object.mode_set(mode='EDIT')
+        created = {}
+        for item, head, tail in validated:
+            edit_bone = armature.edit_bones.new(item['name'])
+            edit_bone.head, edit_bone.tail = head, tail
+            created[item['name']] = edit_bone
+        for item, _, _ in validated:
+            parent_name = item.get('parent')
+            if parent_name:
+                created[item['name']].parent = created[parent_name]
+                created[item['name']].use_connect = bool(item.get('connected', False))
+    finally:
+        if bpy.context.object == obj and obj.mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode='OBJECT')
+    bpy.context.view_layer.update()
+    return {'success': True, **info(obj)}
+
+
+def bind_to_armature(args):
+    armature = find_object(args.get('armatureId'))
+    if armature.type != 'ARMATURE':
+        raise ValueError('armatureId must identify an armature object')
+    mesh_ids = args.get('meshIds')
+    if not isinstance(mesh_ids, list) or not 1 <= len(mesh_ids) <= 64 or len(set(mesh_ids)) != len(mesh_ids):
+        raise ValueError('meshIds must contain 1–64 unique object IDs')
+    meshes = [find_object(identifier) for identifier in mesh_ids]
+    if any(obj.type != 'MESH' for obj in meshes):
+        raise ValueError('Every bound object must be a mesh')
+    if armature in meshes:
+        raise ValueError('The armature cannot be bound as a mesh')
+    method = args.get('method', 'AUTOMATIC')
+    operator_type = {'AUTOMATIC': 'ARMATURE_AUTO', 'ENVELOPE': 'ARMATURE_ENVELOPE', 'EMPTY': 'ARMATURE_NAME'}.get(method)
+    if operator_type is None:
+        raise ValueError('Unsupported armature binding method')
+    for mesh in meshes:
+        activate_object(armature)
+        mesh.select_set(True)
+        result = bpy.ops.object.parent_set(type=operator_type)
+        if 'FINISHED' not in result:
+            raise ValueError('Blender could not bind mesh ' + mesh.name)
+    bpy.context.view_layer.update()
+    return {'success': True, 'armatureId': object_id(armature), 'meshIds': [object_id(obj) for obj in meshes],
+            'method': method, 'mesh_count': len(meshes)}
+
+
+def action_fcurves(action):
+    if hasattr(action, 'fcurves'):
+        return list(action.fcurves)
+    curves = []
+    for layer in action.layers:
+        for strip in layer.strips:
+            if strip.type == 'KEYFRAME':
+                for channelbag in strip.channelbags:
+                    curves.extend(channelbag.fcurves)
+    return curves
+
+
+def set_keyframes(args):
+    obj = find_object(args.get('targetId'))
+    keyframes = args.get('keyframes')
+    if not isinstance(keyframes, list) or not 1 <= len(keyframes) <= 512:
+        raise ValueError('keyframes must contain 1–512 entries')
+    interpolation = args.get('interpolation', 'BEZIER')
+    if interpolation not in ('BEZIER', 'LINEAR', 'CONSTANT'):
+        raise ValueError('Unsupported keyframe interpolation')
+    if args.get('clearExisting'):
+        obj.animation_data_clear()
+        obj['adify_keyframe_count'] = 0
+    scene = bpy.context.scene
+    if 'fps' in args:
+        scene.render.fps = finite_number(args['fps'], 'fps', 1, 120, integer=True)
+    validated = []
+    for item in keyframes:
+        if not isinstance(item, dict):
+            raise ValueError('Each keyframe must be an object')
+        frame = finite_number(item.get('frame'), 'frame', 0, 10000, integer=True)
+        bone_name = item.get('bone')
+        if bone_name is not None:
+            if obj.type != 'ARMATURE' or not isinstance(bone_name, str) or obj.pose.bones.get(bone_name) is None:
+                raise ValueError('Pose bone not found on target armature')
+        paths = [path for path in ('location', 'rotation', 'scale') if path in item]
+        if not paths:
+            raise ValueError('Each keyframe needs location, rotation or scale')
+        values = {path: vector(item[path], None) for path in paths}
+        validated.append((frame, bone_name, values))
+    minimum_frame = min(item[0] for item in validated)
+    maximum_frame = max(item[0] for item in validated)
+    first_animation = not bool(scene.get('adify_animation_configured'))
+    frame_start = args.get('frameStart', minimum_frame if first_animation else min(scene.frame_start, minimum_frame))
+    frame_end = args.get('frameEnd', maximum_frame if first_animation else max(scene.frame_end, maximum_frame))
+    frame_start = finite_number(frame_start, 'frameStart', 0, 10000, integer=True)
+    frame_end = finite_number(frame_end, 'frameEnd', 0, 10000, integer=True)
+    if frame_end < frame_start or minimum_frame < frame_start or maximum_frame > frame_end:
+        raise ValueError('Playback range must contain every keyframe')
+    scene.frame_start, scene.frame_end = frame_start, frame_end
+    scene['adify_animation_configured'] = True
+    inserted = 0
+    for frame, bone_name, values in validated:
+        scene.frame_set(frame)
+        target = obj.pose.bones[bone_name] if bone_name else obj
+        if 'location' in values:
+            target.location = values['location']
+            if not target.keyframe_insert(data_path='location', frame=frame, group=bone_name or 'Object'):
+                raise ValueError('Could not insert location keyframe')
+        if 'rotation' in values:
+            target.rotation_mode = 'XYZ'
+            target.rotation_euler = [math.radians(value) for value in values['rotation']]
+            if not target.keyframe_insert(data_path='rotation_euler', frame=frame, group=bone_name or 'Object'):
+                raise ValueError('Could not insert rotation keyframe')
+        if 'scale' in values:
+            target.scale = values['scale']
+            if not target.keyframe_insert(data_path='scale', frame=frame, group=bone_name or 'Object'):
+                raise ValueError('Could not insert scale keyframe')
+        inserted += 1
+    action = obj.animation_data.action if obj.animation_data else None
+    try:
+        for curve in action_fcurves(action) if action else []:
+            for point in curve.keyframe_points:
+                if any(abs(point.co.x - frame) < 0.001 for frame, _, _ in validated):
+                    point.interpolation = interpolation
+    except (AttributeError, RuntimeError):
+        pass
+    obj['adify_keyframe_count'] = int(obj.get('adify_keyframe_count', 0)) + inserted
+    obj['adify_frame_start'], obj['adify_frame_end'] = frame_start, frame_end
+    preview_frame = finite_number(args.get('previewFrame', frame_start), 'previewFrame', frame_start, frame_end, integer=True)
+    scene.frame_set(preview_frame)
+    bpy.context.view_layer.update()
+    return {'success': True, 'id': object_id(obj), 'inserted': inserted, 'frame_start': frame_start,
+            'frame_end': frame_end, 'fps': scene.render.fps, 'preview_frame': preview_frame}
+
+
+def cache_override(obj, modifier):
+    return bpy.context.temp_override(scene=bpy.context.scene, active_object=obj, object=obj,
+                                     point_cache=modifier.point_cache)
+
+
+def free_cloth_cache(obj, modifier):
+    if modifier.point_cache.is_baked:
+        activate_object(obj)
+        with cache_override(obj, modifier):
+            result = bpy.ops.ptcache.free_bake()
+        if 'FINISHED' not in result:
+            raise ValueError('Could not clear the existing cloth bake')
+
+
+def configure_cloth(args):
+    obj = find_object(args.get('id'))
+    if obj.type != 'MESH':
+        raise ValueError('Cloth can only be configured on a mesh')
+    modifier = next((item for item in obj.modifiers if item.type == 'CLOTH'), None)
+    if modifier:
+        free_cloth_cache(obj, modifier)
+    elif len(obj.modifiers) >= 8:
+        raise ValueError('Object modifier limit reached')
+    else:
+        modifier = obj.modifiers.new('Adify cloth', 'CLOTH')
+    settings = modifier.settings
+    scalar_settings = {
+        'quality': ('quality', 1, 30, True),
+        'mass': ('mass', 0.000001, 100, False),
+        'airDamping': ('air_damping', 0, 10, False),
+        'tensionStiffness': ('tension_stiffness', 0, 10000, False),
+        'compressionStiffness': ('compression_stiffness', 0, 10000, False),
+        'shearStiffness': ('shear_stiffness', 0, 10000, False),
+        'bendingStiffness': ('bending_stiffness', 0, 10000, False),
+    }
+    for argument, (attribute, minimum, maximum, integer) in scalar_settings.items():
+        if argument in args:
+            setattr(settings, attribute, finite_number(args[argument], argument, minimum, maximum, integer=integer))
+    if 'damping' in args:
+        damping = finite_number(args['damping'], 'damping', 0, 50)
+        for attribute in ('tension_damping', 'compression_damping', 'shear_damping', 'bending_damping'):
+            if hasattr(settings, attribute):
+                setattr(settings, attribute, damping)
+    if 'selfCollision' in args:
+        if not isinstance(args['selfCollision'], bool):
+            raise ValueError('selfCollision must be boolean')
+        modifier.collision_settings.use_self_collision = args['selfCollision']
+    if 'pinVertices' in args:
+        indices = args['pinVertices']
+        if not isinstance(indices, list) or len(indices) > 20000 or len(set(indices)) != len(indices) or any(type(index) is not int or index < 0 or index >= len(obj.data.vertices) for index in indices):
+            raise ValueError('pinVertices contains invalid mesh vertex indices')
+        group = obj.vertex_groups.get('Adify cloth pin') or obj.vertex_groups.new(name='Adify cloth pin')
+        if len(obj.data.vertices):
+            group.remove(range(len(obj.data.vertices)))
+        if indices:
+            group.add(indices, 1.0, 'REPLACE')
+            settings.vertex_group_mass = group.name
+        else:
+            settings.vertex_group_mass = ''
+    collision_ids = args.get('collisionIds', [])
+    if not isinstance(collision_ids, list) or len(collision_ids) > 64 or len(set(collision_ids)) != len(collision_ids):
+        raise ValueError('collisionIds must contain unique object IDs')
+    collisions = [find_object(identifier) for identifier in collision_ids]
+    if obj in collisions:
+        raise ValueError('A cloth mesh cannot be its own collision object')
+    for collision in collisions:
+        if not any(item.type == 'COLLISION' for item in collision.modifiers):
+            if len(collision.modifiers) >= 8:
+                raise ValueError('Collision object modifier limit reached')
+            collision.modifiers.new('Adify collision', 'COLLISION')
+    cache = modifier.point_cache
+    frame_start = finite_number(args.get('frameStart', bpy.context.scene.frame_start), 'frameStart', 0, 10000, integer=True)
+    frame_end = finite_number(args.get('frameEnd', bpy.context.scene.frame_end), 'frameEnd', 0, 10000, integer=True)
+    if frame_end <= frame_start or frame_end - frame_start > 500:
+        raise ValueError('Cloth cache range must span 1–500 frames')
+    cache.frame_start, cache.frame_end = frame_start, frame_end
+    bpy.context.scene.frame_start = min(bpy.context.scene.frame_start, frame_start)
+    bpy.context.scene.frame_end = max(bpy.context.scene.frame_end, frame_end)
+    bpy.context.scene.frame_set(frame_start)
+    bpy.context.view_layer.update()
+    return {'success': True, 'id': object_id(obj), 'pin_count': len(args.get('pinVertices', [])),
+            'collisionIds': [object_id(item) for item in collisions], 'frame_start': frame_start,
+            'frame_end': frame_end, 'baked': False}
+
+
+def bake_cloth(args):
+    obj = find_object(args.get('id'))
+    modifier = next((item for item in obj.modifiers if item.type == 'CLOTH'), None)
+    if modifier is None:
+        raise ValueError('The target mesh has no cloth modifier')
+    cache = modifier.point_cache
+    free_cloth_cache(obj, modifier)
+    frame_start = finite_number(args.get('frameStart', cache.frame_start), 'frameStart', 0, 10000, integer=True)
+    frame_end = finite_number(args.get('frameEnd', cache.frame_end), 'frameEnd', 0, 10000, integer=True)
+    if frame_end <= frame_start or frame_end - frame_start > 500:
+        raise ValueError('Cloth bake range must span 1–500 frames')
+    cache.frame_start, cache.frame_end = frame_start, frame_end
+    scene = bpy.context.scene
+    scene.frame_start, scene.frame_end = min(scene.frame_start, frame_start), max(scene.frame_end, frame_end)
+    scene.frame_set(frame_start)
+    activate_object(obj)
+    with cache_override(obj, modifier):
+        result = bpy.ops.ptcache.bake(bake=True)
+    if 'FINISHED' not in result or not cache.is_baked:
+        raise ValueError('Blender did not finish the cloth bake')
+    preview_frame = finite_number(args.get('previewFrame', frame_end), 'previewFrame', frame_start, frame_end, integer=True)
+    scene.frame_set(preview_frame)
+    bpy.context.view_layer.update()
+    return {'success': True, 'id': object_id(obj), 'baked': True, 'frame_start': frame_start,
+            'frame_end': frame_end, 'preview_frame': preview_frame}
+
+
 def snapshot():
     depsgraph = bpy.context.evaluated_depsgraph_get()
     objects, skipped, vertex_count = [], [], 0
@@ -217,15 +540,29 @@ def dispatch(command):
                 'object_count': len(bpy.context.scene.objects), 'objects': [info(obj) for obj in bpy.context.scene.objects]}
     if name == 'get_object_info':
         return info(find_object(args['id']))
-    if name in ('create_object', 'modify_object'):
+    mutations = {
+        'create_object': create_object,
+        'modify_object': modify_object,
+        'create_armature': create_armature,
+        'bind_to_armature': bind_to_armature,
+        'set_keyframes': set_keyframes,
+        'configure_cloth': configure_cloth,
+        'bake_cloth': bake_cloth,
+    }
+    if name in mutations:
         # Even a partially failed operator must be saved and reflected in the preview.
         try:
-            return create_object(args) if name == 'create_object' else modify_object(args)
+            return mutations[name](args)
         finally:
             persist()
     if name == 'save_document':
         data = persist()
-        return {'saved': True, 'object_count': len(bpy.context.scene.objects), 'revision': data['revision']}
+        cloth = [modifier for obj in bpy.context.scene.objects for modifier in obj.modifiers if modifier.type == 'CLOTH']
+        return {'saved': True, 'object_count': len(bpy.context.scene.objects), 'revision': data['revision'],
+                'animation_count': sum(1 for obj in bpy.context.scene.objects if obj.get('adify_keyframe_count')),
+                'cloth_count': len(cloth), 'baked_cloth_count': sum(1 for modifier in cloth if modifier.point_cache.is_baked),
+                'frame_start': bpy.context.scene.frame_start, 'frame_end': bpy.context.scene.frame_end,
+                'current_frame': bpy.context.scene.frame_current}
     raise ValueError('Unsupported modeling command')
 
 
@@ -244,7 +581,7 @@ def handle_client(client):
             command = json.loads(data.split(b'\n', 1)[0])
             response = queue.Queue(maxsize=1)
             commands.put_nowait((command, response))
-            result = response.get(timeout=85)
+            result = response.get(timeout=295 if command.get('name') == 'bake_cloth' else 85)
             client.sendall((json.dumps(result, ensure_ascii=False, allow_nan=False) + '\n').encode())
         except Exception:
             return
@@ -264,11 +601,16 @@ def serve():
         threading.Thread(target=handle_client, args=(client,), daemon=True).start()
 
 
-# --factory-startup gives this process its own scene; never touch another Blender window.
-for existing in list(bpy.data.objects):
-    bpy.data.objects.remove(existing, do_unlink=True)
-bpy.context.scene.unit_settings.system = 'METRIC'
-bpy.context.scene.unit_settings.scale_length = 1
+# A fresh task starts from --factory-startup. An imported library model is
+# opened on Blender's command line and must be preserved for continued editing.
+if OPEN_EXISTING:
+    if os.path.normcase(bpy.data.filepath) != os.path.normcase(MODEL_FILE):
+        raise ValueError('Blender did not open the requested model file')
+else:
+    for existing in list(bpy.data.objects):
+        bpy.data.objects.remove(existing, do_unlink=True)
+    bpy.context.scene.unit_settings.system = 'METRIC'
+    bpy.context.scene.unit_settings.scale_length = 1
 bpy.context.preferences.filepaths.save_version = 0
 persist()
 atomic_json(READY_FILE, {'port': listener.getsockname()[1], 'documentId': DOCUMENT_ID})
@@ -291,7 +633,10 @@ def tick():
     try:
         response.put({'result': dispatch(command)})
     except Exception as error:
-        response.put({'error': str(error), 'mutationFailed': command.get('name') in ('create_object', 'modify_object')})
+        response.put({'error': str(error), 'mutationFailed': command.get('name') in {
+            'create_object', 'modify_object', 'create_armature', 'bind_to_armature',
+            'set_keyframes', 'configure_cloth', 'bake_cloth'
+        }})
     last_preview = time.monotonic()
     return 0.1
 

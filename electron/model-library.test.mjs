@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { deleteLibraryModel, resolveLibraryModel } from './model-library.mjs';
+import { deleteLibraryModel, importLibraryModel, resolveLibraryModel } from './model-library.mjs';
 
 void test('delete two empty Blender models, previews and metadata without affecting other models', async t => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'adify-delete-'));
@@ -34,4 +34,21 @@ void test('model deletion rejects paths and unsupported files', () => {
     assert.throws(() => resolveLibraryModel(os.tmpdir(), file), /Invalid model/);
   }
   assert.equal(resolveLibraryModel(os.tmpdir(), '模型.BLEND'), path.join(os.tmpdir(), '模型.BLEND'));
+});
+
+void test('import copies external models without overwriting an existing library file', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'adify-import-'));
+  const sourceDirectory = path.join(root, 'source');
+  const library = path.join(root, 'library');
+  await Promise.all([mkdir(sourceDirectory), mkdir(library)]);
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const source = path.join(sourceDirectory, '人物.blend');
+  await writeFile(source, 'first');
+  assert.deepEqual(await importLibraryModel(library, source), { ok: true, file: '人物.blend', imported: true });
+  await writeFile(source, 'second');
+  assert.deepEqual(await importLibraryModel(library, source), { ok: true, file: '人物 (2).blend', imported: true });
+  assert.equal(await readFile(path.join(library, '人物.blend'), 'utf8'), 'first');
+  assert.equal(await readFile(path.join(library, '人物 (2).blend'), 'utf8'), 'second');
+  assert.deepEqual(await importLibraryModel(library, path.join(library, '人物.blend')), { ok: true, file: '人物.blend', imported: false });
+  await assert.rejects(importLibraryModel(library, path.join(sourceDirectory, 'bad.obj')), /请选择/);
 });

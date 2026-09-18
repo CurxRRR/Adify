@@ -13,6 +13,9 @@ contextBridge.exposeInMainWorld(
     cancelJob: (id) => ipcRenderer.invoke('modeling:cancel-job', id),
     getJobs: (query) => ipcRenderer.invoke('modeling:get-jobs', query),
     getModels: () => ipcRenderer.invoke('modeling:get-models'),
+    importModel: () => ipcRenderer.invoke('modeling:import-model'),
+    loadBlenderModel: (blenderSession, modelFile) =>
+      ipcRenderer.invoke('modeling:load-blender-model', blenderSession, modelFile),
     readModel: (fileName) =>
       ipcRenderer.invoke('modeling:read-model', fileName),
     deleteModel: (fileName) =>

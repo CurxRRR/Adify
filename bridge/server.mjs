@@ -73,7 +73,7 @@ export async function createJob(input, options = {}) {
   const requestId = input?.requestId;
   if (requestId === undefined) return executeJob(input, options);
   if (typeof requestId !== 'string' || !/^[a-zA-Z0-9-]{16,80}$/.test(requestId)) throw new Error('无效的任务请求编号');
-  const fingerprint = JSON.stringify([input.prompt, input.targets, input.safeMode !== false]);
+  const fingerprint = JSON.stringify([input.prompt, input.targets, input.safeMode !== false, input.blenderSession, input.blenderModelFile]);
   const previous = submissions.get(requestId);
   if (previous) {
     if (previous.fingerprint !== fingerprint) throw new Error('同一任务请求编号不能用于不同指令');
@@ -138,7 +138,7 @@ async function executeJob(input, { prepareRhino, prepareBlender, planner = planM
         job.code = job.events.slice(-10).map((item) => `[${item.sequence}] ${item.text}\n${item.arguments ? JSON.stringify(item.arguments, null, 2) : ''}${item.result || ''}`).join('\n\n');
       };
       emit({ phase: 'connecting', text: input.blenderSession ? '正在连接上次会话的 Blender 文件…' : '正在创建空白 Blender 文件并启动 MCP…' });
-      const session = await prepareBlender({ jobId: job.id, signal: controller.signal, blenderSession: input.blenderSession });
+      const session = await prepareBlender({ jobId: job.id, signal: controller.signal, blenderSession: input.blenderSession, blenderModelFile: input.blenderModelFile });
       job.modelFile = session.modelFile;
       checkStopped();
       emit({ phase: 'ready', text: session.continued ? `已连接 ${session.modelFile}，继续编辑现有模型` : `已创建 ${session.modelFile}，开始同步模型` });

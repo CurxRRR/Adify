@@ -473,7 +473,7 @@ function AiBar({ prompt, task, onPrompt, onStart, onCancel, onOpenResult }: { pr
       ) : null}
       <div className="flex items-center gap-2">
         <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-700"><Bot className="size-5" /></div>
-        <input value={prompt} onChange={(event) => onPrompt(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && prompt.trim() && !active) onStart('layout'); }} disabled={active} className="h-9 min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:bg-white focus:ring-2 focus:ring-blue-100" placeholder="描述你希望研究或修改的结构……" />
+        <input value={prompt} onChange={(event) => onPrompt(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && prompt.trim() && !active) onStart('layout'); }} disabled={active} className="h-9 min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:bg-white focus:ring-2 focus:ring-blue-100" placeholder="描述你希望的……" />
         <div className="hidden items-center gap-1 xl:flex">
           <QuickTask icon={Search} label="分析结构" disabled={active} onClick={() => onStart('analyze')} />
           <QuickTask icon={Sparkles} label="生成布局" disabled={active} onClick={() => onStart('layout')} />
