@@ -1,46 +1,51 @@
-# dependencies
-/node_modules
-/.npm-cache/
-/.pnp
+# ---- secrets ----
+.env*
+!.env.example
+
+# ---- local model library (generated jobs, sessions, imports) ----
+# Tracked examples live in models-examples/
+/models/
+
+# ---- Node / Next.js / Electron (Adify) ----
+node_modules/
+.npm-cache/
+.pnp
 .pnp.*
 .yarn/*
 !.yarn/patches
 !.yarn/plugins
 !.yarn/releases
 !.yarn/versions
-
-# testing
-/coverage
-
-# next.js
-/.next/
-/.vinext/
-/out/
-
-# misc
-.DS_Store
-*.pem
-
-# debug
+coverage/
+.next/
+.vinext/
+out/
+.vercel
+.wrangler/
+next-env.d.ts
+tsconfig.tsbuildinfo
+Adify/dist/
+Adify/dist-electron/
+Adify/release/
+Adify/outputs/
+Adify/work/
+Adify/electron-v*-win32-*.zip
+*-server.*.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# local environment
-.env*
+# ---- Python (rhinomcp / blender-mcp) ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.ruff_cache/
+.pytest_cache/
 
-# deployment and generated files
-.vercel
-next-env.d.ts
-tsconfig.tsbuildinfo
-/dist/
-/dist-electron/
-/release/
-/.wrangler/
-/outputs/
-/work/
-
-# Electron local artifacts
-/electron-v*-win32-*.zip
-/*-server.*.log
+# ---- OS / editor ----
+.DS_Store
+Thumbs.db
+*.pem
