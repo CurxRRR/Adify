@@ -56,6 +56,10 @@ npm.cmd run electron:smoke:packaged
 - Tailwind CSS + Shadcn/Base UI：建立一致的 Material 风格间距、层级、按钮、滑块和侧面抽屉。
 - Vite：Electron 渲染端构建快，产物可直接打包进应用。
 
+## 模型资产库
+
+模型列表按逻辑资产组织，而不是把每个文件当成独立模型。同一资产可附加多个 Rhino/Blender 源文件，并指定当前主文件；名称、领域、类型、标签、集合、来源和同步状态保存在 `models/catalog.json` 的版本化元数据中。旧目录会在首次读取时补充稳定模型 ID 并迁移到 `schemaVersion: 2`，现有模型文件仍保留原路径，不会被搬动。列表支持按名称、标签、集合和源文件搜索，也可按领域筛选。
+
 ## 本机软件桥接
 
 ### Blender 自动建模

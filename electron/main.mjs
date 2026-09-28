@@ -1,14 +1,17 @@
 import { app, BrowserWindow, dialog, ipcMain, screen } from 'electron';
 import { execFile, spawn } from 'node:child_process';
-import { access, readFile, readdir, stat } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { access, readFile, unlink } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createJob, getJobs, getStatuses, cancelJob } from '../bridge/server.mjs';
 import { getRhinoSnapshot, closeRhinoSnapshot } from '../bridge/rhino-snapshot.mjs';
+import { connectRhinoMcp, mcpFailure, mcpText } from '../bridge/rhino-mcp.mjs';
+import { writeEmptyRhinoModel } from '../bridge/rhino-model.mjs';
 import { prepareBlenderSession, resumeBlenderSession, readBlenderPreview, resolveBlendFile } from '../bridge/blender-session.mjs';
-import { deleteLibraryModel, importLibraryModel } from './model-library.mjs';
+import { deleteLibraryAsset, importLibraryModel, listLibraryModels, updateLibraryModel } from './model-library.mjs';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const previousUserData = path.join(app.getPath('appData'), '阿笛');
@@ -32,51 +35,17 @@ ipcMain.handle('modeling:rhino-snapshot', (_event, revision) => getRhinoSnapshot
 ipcMain.handle('modeling:blender-snapshot', (_event, file, revision) => readBlenderPreview(modelDirectory, file, revision));
 app.on('before-quit', () => { void closeRhinoSnapshot().catch(() => undefined); });
 
-async function readModelCatalog() {
-  try {
-    const contents = await readFile(
-      path.join(modelDirectory, 'catalog.json'),
-      'utf8',
-    );
-    const catalog = JSON.parse(contents);
-    return Array.isArray(catalog.models) ? catalog.models : [];
-  } catch {
-    return [];
-  }
-}
-
 async function listModels() {
-  const [entries, catalog] = await Promise.all([
-    readdir(modelDirectory, { withFileTypes: true }),
-    readModelCatalog(),
-  ]);
-  const modelFiles = entries
-    .filter(
-      (entry) =>
-        entry.isFile() && ['.3dm', '.blend'].includes(path.extname(entry.name).toLowerCase()),
-    )
-    .sort((left, right) => left.name.localeCompare(right.name, 'en'));
-
-  return Promise.all(
-    modelFiles.map(async (entry) => {
-      const metadata = catalog.find((item) => item.file === entry.name) ?? {};
-      const fileStats = await stat(path.join(modelDirectory, entry.name));
-      const blender = entry.name.toLowerCase().endsWith('.blend');
+  const models = await listLibraryModels(modelDirectory);
+  return Promise.all(models.map(async model => {
+      const blender = model.file.toLowerCase().endsWith('.blend');
       let preview;
-      if (blender) { try { preview = await readBlenderPreview(modelDirectory, entry.name); } catch { /* No preview yet. */ } }
+      if (blender && model.available) { try { preview = await readBlenderPreview(modelDirectory, model.file); } catch { /* No preview yet. */ } }
       return {
-        id: metadata.id || path.parse(entry.name).name.toLowerCase(),
-        name: metadata.name || path.parse(entry.name).name,
-        nameZh: metadata.nameZh || metadata.name || path.parse(entry.name).name,
-        file: entry.name,
-        format: blender ? 'Blender' : 'Rhino 3DM',
-        objectCount: preview?.objects.length ?? metadata.objects,
-        layerCount: metadata.layers,
-        sizeBytes: fileStats.size,
-        directory: modelDirectory,
+        ...model,
+        objectCount: preview?.objects.length ?? model.objectCount,
       };
-    }),
-  );
+    }));
 }
 
 function resolveModelFile(fileName) {
@@ -153,7 +122,7 @@ async function launchModelingApplication(appId, modelFile, mcp = false) {
   const openedModel =
     modelFile ? (appId === 'rhino' ? resolveModelFile(modelFile) : resolveBlendFile(modelDirectory, modelFile)) : undefined;
   await new Promise((resolve, reject) => {
-    const child = spawn(executable, mcp ? ['/nosplash', '/runscript=_mcpstart'] : openedModel ? [openedModel] : [], {
+    const child = spawn(executable, mcp ? ['/nosplash', ...(openedModel ? [openedModel] : []), '/runscript=_mcpstart'] : openedModel ? [openedModel] : [], {
       detached: true,
       stdio: 'ignore',
     });
@@ -168,20 +137,126 @@ async function launchModelingApplication(appId, modelFile, mcp = false) {
 
 async function prepareRhinoMcp(signal) {
   const ready = async () => (await getStatuses()).some((status) => status.id === 'rhino' && status.state === 'connected');
-  if (await ready()) return;
+  if (await ready()) return true;
   await launchModelingApplication('rhino', undefined, true);
   for (let attempt = 0; attempt < 90; attempt += 1) {
     if (signal.aborted) throw new Error('已停止等待 Rhino 启动');
-    if (await ready()) return;
+    if (await ready()) return false;
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
   throw new Error('RhinoMCP 尚未启动，请在 Rhino 中输入 mcpstart；若有许可提示，请先处理。');
 }
 
+const rhinoSessions = new Map();
+let activeRhinoSession = '';
+
+function validSessionKey(value) {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value) ? value : '';
+}
+
+function parseMcpPayload(result) {
+  let payload = result?.structuredContent?.result;
+  if (payload === undefined) payload = mcpText(result);
+  if (typeof payload === 'string') {
+    try { return JSON.parse(payload); } catch { return payload; }
+  }
+  return payload;
+}
+
+async function callRhino(name, args, signal) {
+  const client = await connectRhinoMcp({ signal });
+  try {
+    const result = await client.call(name, args, { signal });
+    if (mcpFailure(result)) throw new Error(mcpText(result) || `Rhino ${name} 失败`);
+    return parseMcpPayload(result);
+  } finally {
+    await client.close().catch(() => undefined);
+  }
+}
+
+async function activeRhinoPath(signal) {
+  const summary = await callRhino('get_document_summary', {}, signal);
+  return typeof summary?.meta_data?.path === 'string' ? summary.meta_data.path : '';
+}
+
+const sameFile = (left, right) => Boolean(left && right && path.resolve(left).toLowerCase() === path.resolve(right).toLowerCase());
+const rhinoMacroPath = file => `"${file}"`;
+
+async function runRhinoFileCommand(command, signal) {
+  await callRhino('run_command', { command, echo: false }, signal);
+}
+
+async function preserveActiveRhinoSession({ currentSession, currentModelFile, signal }) {
+  const key = validSessionKey(currentSession);
+  if (!key) return undefined;
+  const mapped = currentModelFile || rhinoSessions.get(key);
+  const activePath = await activeRhinoPath(signal);
+  if (mapped) {
+    const file = resolveModelFile(mapped);
+    rhinoSessions.set(key, mapped);
+    if (sameFile(activePath, file)) await runRhinoFileCommand('_-Save\n', signal);
+    return mapped;
+  }
+  const adopted = await writeEmptyRhinoModel(modelDirectory, randomUUID());
+  const adoptedPath = resolveModelFile(adopted.modelFile);
+  // Reserve a validated unique name, then let Rhino create the real project.
+  await unlink(adoptedPath);
+  await runRhinoFileCommand(`_-SaveAs\n${rhinoMacroPath(adoptedPath)}\n_Enter\n`, signal);
+  rhinoSessions.set(key, adopted.modelFile);
+  return adopted.modelFile;
+}
+
+async function openRhinoProject(modelFile, signal) {
+  const file = resolveModelFile(modelFile);
+  if (sameFile(await activeRhinoPath(signal), file)) return;
+  await runRhinoFileCommand(`_-Open\n${rhinoMacroPath(file)}\n`, signal);
+  if (!sameFile(await activeRhinoPath(signal), file)) throw new Error(`Rhino 未激活会话文件 ${modelFile}`);
+}
+
+async function ensureManagedRhinoSession({ rhinoSession, rhinoModelFile, currentRhinoSession, currentRhinoModelFile, signal, createIfMissing = false }) {
+  const key = validSessionKey(rhinoSession);
+  if (!key) {
+    await prepareRhinoMcp(signal);
+    return { continued: true };
+  }
+  let modelFile = typeof rhinoModelFile === 'string' ? rhinoModelFile : rhinoSessions.get(key);
+  if (modelFile) {
+    const file = resolveModelFile(modelFile);
+    await access(file);
+  } else if (createIfMissing) {
+    modelFile = (await writeEmptyRhinoModel(modelDirectory, randomUUID())).modelFile;
+  } else {
+    await prepareRhinoMcp(signal);
+    return { continued: true };
+  }
+  const wasConnected = await prepareRhinoMcp(signal);
+  let previousModelFile;
+  if (wasConnected && activeRhinoSession && activeRhinoSession !== key) {
+    const preserved = await preserveActiveRhinoSession({ currentSession: currentRhinoSession || activeRhinoSession, currentModelFile: currentRhinoModelFile, signal });
+    previousModelFile = typeof preserved === 'string' ? preserved : preserved?.modelFile;
+  } else if (wasConnected && currentRhinoSession && currentRhinoSession !== key) {
+    const preserved = await preserveActiveRhinoSession({ currentSession: currentRhinoSession, currentModelFile: currentRhinoModelFile, signal });
+    previousModelFile = typeof preserved === 'string' ? preserved : preserved?.modelFile;
+  }
+  await openRhinoProject(modelFile, signal);
+  rhinoSessions.set(key, modelFile);
+  activeRhinoSession = key;
+  return { modelFile, previousModelFile, continued: Boolean(rhinoModelFile), reused: false };
+}
+
+async function saveManagedRhinoSession({ rhinoSession, rhinoModelFile, signal }) {
+  const key = validSessionKey(rhinoSession);
+  const modelFile = rhinoModelFile || (key ? rhinoSessions.get(key) : undefined);
+  if (!modelFile) return;
+  const file = resolveModelFile(modelFile);
+  if (!sameFile(await activeRhinoPath(signal), file)) throw new Error('Rhino 活动文档已改变，拒绝保存到当前会话文件');
+  await runRhinoFileCommand('_-Save\n', signal);
+}
+
 const blenderSessions = new Map();
 
 function validBlenderSessionKey(value) {
-  return typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value) ? value : '';
+  return validSessionKey(value);
 }
 
 async function ensureManagedBlenderSession({ jobId, signal, blenderSession, blenderModelFile }) {
@@ -218,6 +293,7 @@ if (smokeTest) {
   app.commandLine.appendSwitch('disable-software-rasterizer');
   app.commandLine.appendSwitch('in-process-gpu');
   app.commandLine.appendSwitch('use-gl', 'disabled');
+  app.commandLine.appendSwitch('no-sandbox');
 }
 
 ipcMain.handle('modeling:get-status', async () => ({
@@ -242,7 +318,8 @@ ipcMain.handle('modeling:create-job', (_event, input) => {
     return new Promise(() => {});
   }
   return createJob(input, {
-  prepareRhino: prepareRhinoMcp,
+  prepareRhino: (options) => ensureManagedRhinoSession({ ...options, createIfMissing: true }),
+  saveRhino: saveManagedRhinoSession,
   prepareBlender: ensureManagedBlenderSession,
   });
 });
@@ -252,7 +329,7 @@ ipcMain.handle('modeling:get-models', async () => ({
   directory: modelDirectory,
   models: await listModels(),
 }));
-ipcMain.handle('modeling:import-model', async (event) => {
+ipcMain.handle('modeling:import-model', async (event, targetModelId) => {
   const window = senderWindow(event);
   const options = {
     title: '导入模型到 Adify',
@@ -261,7 +338,11 @@ ipcMain.handle('modeling:import-model', async (event) => {
   };
   const selection = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
   if (selection.canceled || selection.filePaths.length !== 1) return { cancelled: true };
-  return { cancelled: false, ...await importLibraryModel(modelDirectory, selection.filePaths[0]) };
+  return { cancelled: false, ...await importLibraryModel(modelDirectory, selection.filePaths[0], targetModelId) };
+});
+ipcMain.handle('modeling:update-model', async (_event, modelId, patch) => {
+  if (typeof modelId !== 'string' || !patch || typeof patch !== 'object') throw new Error('无效的模型元数据');
+  return updateLibraryModel(modelDirectory, modelId, patch);
 });
 ipcMain.handle('modeling:load-blender-model', async (_event, blenderSession, modelFile) => {
   if (!validBlenderSessionKey(blenderSession)) throw new Error('无效的 Blender 会话');
@@ -271,18 +352,40 @@ ipcMain.handle('modeling:load-blender-model', async (_event, blenderSession, mod
   const session = await ensureManagedBlenderSession({ blenderSession, blenderModelFile: modelFile });
   return { ok: true, modelFile: session.modelFile, pid: session.pid, reused: session.reused };
 });
+ipcMain.handle('modeling:activate-session-project', async (_event, input) => {
+  const software = input?.software;
+  const sessionId = validSessionKey(input?.sessionId);
+  if (!sessionId || !['blender', 'rhino'].includes(software) || typeof input.modelFile !== 'string') throw new Error('无效的会话工程文件');
+  if (smokeTest) return { ok: true, modelFile: input.modelFile, reused: true };
+  const controller = new AbortController();
+  if (software === 'blender') {
+    const session = await ensureManagedBlenderSession({ blenderSession: sessionId, blenderModelFile: input.modelFile, signal: controller.signal });
+    return { ok: true, modelFile: session.modelFile, reused: session.reused };
+  }
+  const session = await ensureManagedRhinoSession({
+    rhinoSession: sessionId,
+    rhinoModelFile: input.modelFile,
+    currentRhinoSession: input.currentSessionId,
+    currentRhinoModelFile: input.currentModelFile,
+    signal: controller.signal,
+  });
+  return { ok: true, modelFile: session.modelFile, previousModelFile: session.previousModelFile, reused: session.reused };
+});
 ipcMain.handle('modeling:read-model', async (_event, fileName) => {
   const file = await readFile(resolveModelFile(fileName));
   return Uint8Array.from(file).buffer;
 });
-ipcMain.handle('modeling:delete-model', async (_event, fileName) => {
-  if (getJobs().some(job => job.modelFile === fileName && ['planning', 'running'].includes(job.status))) {
+ipcMain.handle('modeling:delete-model', async (_event, modelId) => {
+  const model = (await listLibraryModels(modelDirectory)).find(item => item.id === modelId);
+  if (!model) throw new Error('要删除的模型不存在');
+  const files = model.representations.map(item => item.file);
+  if (getJobs().some(job => files.includes(job.modelFile) && ['planning', 'running'].includes(job.status))) {
     throw new Error('模型正在生成，请停止任务后再删除');
   }
-  if (fileName?.toLowerCase().endsWith('.blend') && resumeBlenderSession(fileName)) {
+  if (files.some(fileName => fileName.toLowerCase().endsWith('.blend') && resumeBlenderSession(fileName))) {
     throw new Error('模型正在 Blender 会话中打开，请关闭对应 Blender 窗口后再删除');
   }
-  return deleteLibraryModel(modelDirectory, fileName);
+  return deleteLibraryAsset(modelDirectory, modelId);
 });
 ipcMain.handle('modeling:launch-app', async (_event, appId, modelFile) => {
   if (appId === 'blender' && modelFile) {
@@ -338,8 +441,7 @@ async function tileBlenderBesideAdify(pid) {
   if (!window || window.isDestroyed()) return;
   const area = screen.getDisplayMatching(window.getBounds()).workArea;
   const half = Math.floor(area.width / 2);
-  if (window.isMaximized()) window.unmaximize();
-  window.setBounds({ x: area.x, y: area.y, width: half, height: area.height });
+  // Never resize or move Adify: session/project changes must not disturb its layout.
   await moveForeignWindow(pid, { x: area.x + half, y: area.y, width: area.width - half, height: area.height });
 }
 
@@ -417,8 +519,19 @@ function createWindow() {
         const blend = catalog.models.find(model => model.file.endsWith('.blend'));
         let blenderReady = typeof window.modelingDesktop.getBlenderSnapshot === 'function';
         let sessionModelsReady = false;
+        let fixedLayoutReady = Math.abs(document.querySelector('main')?.getBoundingClientRect().height - window.innerHeight) < 1;
+        let sessionLimitReady = false;
         let modelDeletionReady = false;
         let singleClickReady = false;
+        let previewOnlyReady = false;
+        let continueEditingReady = false;
+        let conversationResumeReady = false;
+        let visualReferenceReady = false;
+        const layoutSignature = () => [...document.querySelectorAll('main > div > section, main > div > aside')]
+          .map(element => {
+            const rect = element.getBoundingClientRect();
+            return [Math.round(rect.x), Math.round(rect.y), Math.round(rect.width), Math.round(rect.height)].join(':');
+          }).join('|');
         const emptyWorkspace = () => Boolean(document.querySelector('[data-empty-model]')) &&
           !document.querySelector('[data-live-source="blender"]') &&
           [...document.querySelectorAll('[data-model-source]')].every(view => !view.dataset.modelSource && !view.querySelector('svg'));
@@ -430,11 +543,30 @@ function createWindow() {
           const preview = await window.modelingDesktop.getBlenderSnapshot(blend.file);
           blenderReady = blenderReady && document.querySelectorAll('[data-live-source="blender"]').length === 4 && Number(document.querySelector('[data-live-source="blender"]').dataset.objectCount) === preview.objects.length;
           singleClickReady = blenderReady && modelButton.getAttribute('aria-pressed') === 'true';
-          const originalSession = document.querySelector('select')?.value;
+          previewOnlyReady = document.body.textContent.includes('Read-only Preview') && document.querySelector('textarea')?.disabled === true;
+          findButton('Continue Editing')?.click();
+          await wait(40);
+          [...document.querySelectorAll('[role="alertdialog"] button')].find(button => button.textContent.trim() === 'Continue editing')?.click();
+          await wait(200);
+          continueEditingReady = document.querySelector('textarea')?.disabled === false && document.querySelectorAll('[data-live-source="blender"]').length === 4;
+          [...document.querySelectorAll('[aria-label="Model library"] button')].find(button => button.textContent.includes(blend.file))?.click();
+          await wait(100);
+          findButton('Continue Editing')?.click();
+          await wait(40);
+          const resumeDialogButtons = [...document.querySelectorAll('[role="alertdialog"] button')];
+          conversationResumeReady = resumeDialogButtons.some(button => button.textContent.trim() === 'Return to Original') &&
+            resumeDialogButtons.some(button => button.textContent.trim() === 'Create Continuation');
+          resumeDialogButtons.find(button => button.textContent.trim() === 'Return to Original')?.click();
+          await wait(200);
+          conversationResumeReady = conversationResumeReady && document.querySelector('textarea')?.disabled === false;
+          const originalSession = document.querySelector('select[aria-label="Switch conversation"]')?.value;
+          const layoutBeforeNewSession = layoutSignature();
           findButton('+ New chat')?.click();
           await wait(200);
+          fixedLayoutReady = fixedLayoutReady && layoutSignature() === layoutBeforeNewSession;
+          sessionLimitReady = document.body.textContent.includes('0/20');
           sessionModelsReady = emptyWorkspace() && document.querySelector('textarea').value === '';
-          const sessionSelect = [...document.querySelectorAll('select')].find(select => [...select.options].some(option => option.value === originalSession));
+          const sessionSelect = document.querySelector('select[aria-label="Switch conversation"]');
           if (sessionSelect) {
             sessionSelect.value = originalSession;
             sessionSelect.dispatchEvent(new Event('change', { bubbles: true }));
@@ -456,6 +588,30 @@ function createWindow() {
           [...document.querySelectorAll('[aria-label="Model library"] button')].find(button => button.textContent.includes(rhino.file))?.click();
           await wait(100);
           singleClickReady = singleClickReady && [...document.querySelectorAll('[data-model-source]')].every(view => view.dataset.modelSource === rhino.file);
+          previewOnlyReady = previewOnlyReady && document.querySelector('textarea')?.disabled === true;
+          findButton('+ New chat')?.click();
+          await wait(200);
+          continueEditingReady = continueEditingReady && document.querySelector('textarea')?.disabled === false;
+        }
+        const referenceInput = document.querySelector('input[type="file"][accept*="video/mp4"]');
+        if (referenceInput) {
+          const referenceButtonReady = Boolean(document.querySelector('button[aria-label="Add image or video reference"]')) && referenceInput.multiple;
+          const canvas = document.createElement('canvas');
+          canvas.width = 2;
+          canvas.height = 2;
+          canvas.getContext('2d').fillRect(0, 0, 2, 2);
+          const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+          if (blob) {
+            const transfer = new DataTransfer();
+            transfer.items.add(new File([blob], 'smoke-reference.png', { type: 'image/png' }));
+            referenceInput.files = transfer.files;
+            referenceInput.dispatchEvent(new Event('change', { bubbles: true }));
+            for (let attempt = 0; attempt < 20; attempt++) {
+              if (document.body.textContent.includes('smoke-reference.png')) break;
+              await wait(50);
+            }
+          }
+          visualReferenceReady = referenceButtonReady && document.body.textContent.includes('smoke-reference.png');
         }
         const promptInput = document.querySelector('textarea');
         if (promptInput) {
@@ -498,7 +654,13 @@ function createWindow() {
           blenderReady,
           initialEmptyReady,
           singleClickReady,
+          previewOnlyReady,
+          continueEditingReady,
+          conversationResumeReady,
+          visualReferenceReady,
           sessionModelsReady,
+          fixedLayoutReady,
+          sessionLimitReady,
           modelDeletionReady,
           pipelineRecoveryReady,
         };

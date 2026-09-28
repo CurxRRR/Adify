@@ -1,7 +1,7 @@
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { planModel } from './planner.mjs';
 import { runRhinoAgent } from './rhino-agent.mjs';
@@ -9,6 +9,7 @@ import { runBlenderAgent } from './blender-agent.mjs';
 import { hasBlenderSession } from './blender-session.mjs';
 import { getRhinoSnapshot } from './rhino-snapshot.mjs';
 import { readLlmConfig } from './llm-config.mjs';
+import { validateModelingReferences } from './model-references.mjs';
 
 const HOST = '127.0.0.1';
 const DEFAULT_PORT = Number(process.env.MODELING_BRIDGE_PORT || 8765);
@@ -73,7 +74,11 @@ export async function createJob(input, options = {}) {
   const requestId = input?.requestId;
   if (requestId === undefined) return executeJob(input, options);
   if (typeof requestId !== 'string' || !/^[a-zA-Z0-9-]{16,80}$/.test(requestId)) throw new Error('无效的任务请求编号');
-  const fingerprint = JSON.stringify([input.prompt, input.targets, input.safeMode !== false, input.blenderSession, input.blenderModelFile]);
+  const referenceDigest = validateModelingReferences(input.references).map((reference) => [
+    reference.name, reference.kind, reference.intent, reference.timeSeconds,
+    createHash('sha256').update(reference.imageUrl).digest('hex'),
+  ]);
+  const fingerprint = JSON.stringify([input.prompt, input.targets, input.safeMode !== false, input.blenderSession, input.blenderModelFile, input.rhinoSession, input.rhinoModelFile, referenceDigest]);
   const previous = submissions.get(requestId);
   if (previous) {
     if (previous.fingerprint !== fingerprint) throw new Error('同一任务请求编号不能用于不同指令');
@@ -89,9 +94,10 @@ export async function createJob(input, options = {}) {
   return entry.promise;
 }
 
-async function executeJob(input, { prepareRhino, prepareBlender, planner = planModel, rhinoAgent = runRhinoAgent, blenderAgent = runBlenderAgent } = {}) {
+async function executeJob(input, { prepareRhino, saveRhino, prepareBlender, planner = planModel, rhinoAgent = runRhinoAgent, blenderAgent = runBlenderAgent } = {}) {
   const targets = Array.isArray(input?.targets) ? [...new Set(input.targets)] : [];
   const prompt = typeof input?.prompt === 'string' ? input.prompt.trim() : '';
+  const references = validateModelingReferences(input?.references);
   const allowedTargets = new Set(software.map((app) => app.id));
 
   if (!prompt || prompt.length > 8000) {
@@ -114,6 +120,7 @@ async function executeJob(input, { prepareRhino, prepareBlender, planner = planM
     prompt,
     targets,
     safeMode: input.safeMode !== false,
+    referenceCount: references.length,
     status: 'planning',
     createdAt: new Date().toISOString(),
     message: 'AI 正在生成建模方案和代码。',
@@ -142,7 +149,7 @@ async function executeJob(input, { prepareRhino, prepareBlender, planner = planM
       job.modelFile = session.modelFile;
       checkStopped();
       emit({ phase: 'ready', text: session.continued ? `已连接 ${session.modelFile}，继续编辑现有模型` : `已创建 ${session.modelFile}，开始同步模型` });
-      Object.assign(job, await blenderAgent({ prompt, targets, safeMode: session.continued ? false : job.safeMode, continueEditing: session.continued === true }, { config, connect: session.connect, signal: controller.signal, emit }));
+      Object.assign(job, await blenderAgent({ prompt, targets, references, safeMode: session.continued ? false : job.safeMode, continueEditing: session.continued === true }, { config, connect: session.connect, signal: controller.signal, emit }));
       checkStopped();
       emit({ phase: 'complete', text: job.message });
       return job;
@@ -154,15 +161,18 @@ async function executeJob(input, { prepareRhino, prepareBlender, planner = planM
         job.message = event.text;
         job.code = job.events.slice(-10).map((item) => `[${item.sequence}] ${item.text}\n${item.arguments ? JSON.stringify(item.arguments, null, 2) : ''}${item.result || ''}`).join('\n\n');
       };
-      emit({ phase: 'connecting', text: '正在启动 Rhino 并连接 MCP…' });
-      if (prepareRhino) await prepareRhino(controller.signal);
+      emit({ phase: 'connecting', text: input.rhinoModelFile ? `正在连接会话文件 ${input.rhinoModelFile}…` : '正在启动 Rhino 并连接 MCP…' });
+      const session = prepareRhino ? await prepareRhino({ signal: controller.signal, rhinoSession: input.rhinoSession, rhinoModelFile: input.rhinoModelFile }) : undefined;
+      if (session?.modelFile) job.modelFile = session.modelFile;
       checkStopped();
-      Object.assign(job, await rhinoAgent({ prompt, targets, safeMode: job.safeMode }, { config, signal: controller.signal, emit }));
+      Object.assign(job, await rhinoAgent({ prompt, targets, references, safeMode: job.safeMode }, { config, signal: controller.signal, emit }));
+      checkStopped();
+      if (saveRhino && job.modelFile) await saveRhino({ signal: controller.signal, rhinoSession: input.rhinoSession, rhinoModelFile: job.modelFile });
       checkStopped();
       emit({ phase: 'complete', text: job.message });
       return job;
     }
-    Object.assign(job, await planner({ prompt, targets }, { config, signal: controller.signal }));
+    Object.assign(job, await planner({ prompt, targets, references }, { config, signal: controller.signal }));
     checkStopped();
     job.status = 'planned';
     job.message = 'AI 建模代码已生成，尚未向软件执行。';
@@ -216,7 +226,7 @@ function readJson(req) {
     req.on('data', (chunk) => {
       if (settled) return;
       body += chunk;
-      if (body.length > 64 * 1024) {
+      if (body.length > 16 * 1024 * 1024) {
         settled = true;
         reject(new Error('请求内容过大'));
       }

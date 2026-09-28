@@ -14,6 +14,43 @@ await test('Rhino submissions use the live agent and retain ordered events', asy
   assert.match(job.code, /wall-id/);
 });
 
+await test('Rhino session jobs activate and save their isolated 3DM file', async () => {
+  const calls = [];
+  const job = await createJob({
+    prompt: '继续会话模型',
+    targets: ['rhino'],
+    rhinoSession: 'conversation-1',
+    rhinoModelFile: 'Rhino-SESSION-ONE.3dm',
+  }, {
+    prepareRhino: async (input) => {
+      calls.push(['prepare', input.rhinoSession, input.rhinoModelFile, input.signal.aborted]);
+      return { modelFile: input.rhinoModelFile, continued: true };
+    },
+    saveRhino: async (input) => calls.push(['save', input.rhinoSession, input.rhinoModelFile, input.signal.aborted]),
+    rhinoAgent: async () => ({ status: 'executed', executedCount: 1, message: '已修改' }),
+  });
+  assert.equal(job.modelFile, 'Rhino-SESSION-ONE.3dm');
+  assert.deepEqual(calls, [
+    ['prepare', 'conversation-1', 'Rhino-SESSION-ONE.3dm', false],
+    ['save', 'conversation-1', 'Rhino-SESSION-ONE.3dm', false],
+  ]);
+});
+
+await test('visual references reach the modeling agent without being stored in job history', async () => {
+  const reference = { name: 'reference.jpg', kind: 'image', intent: 'form', imageUrl: 'data:image/jpeg;base64,YQ==' };
+  let received;
+  const job = await createJob({ prompt: '按参考图建模', targets: ['rhino'], references: [reference] }, {
+    prepareRhino: async () => ({}),
+    rhinoAgent: async (input) => {
+      received = input.references;
+      return { status: 'executed', executedCount: 1, message: '已完成' };
+    },
+  });
+  assert.deepEqual(received, [reference]);
+  assert.equal(job.referenceCount, 1);
+  assert.equal(Object.hasOwn(job, 'references'), false);
+});
+
 await test('cancel stops a live job and another Rhino task is rejected while busy', async () => {
   let started;
   const ready = new Promise((resolve) => { started = resolve; });

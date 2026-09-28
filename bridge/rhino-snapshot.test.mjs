@@ -7,6 +7,12 @@ const object = { id: 'one', name: 'wall', kind: 'mesh', color: [255, 255, 255], 
 function decode(objects, documentId = '1') {
   return decodeSnapshot({ content: [{ type: 'text', text: JSON.stringify({ success: true, output: JSON.stringify({ documentId, objects, skipped: [], units: 'Meters' }) }) }] });
 }
+void test('duplicate Rhino console records still decode the final valid snapshot', () => {
+  const payload = JSON.stringify({ documentId: '1', objects: [object], skipped: [], units: 'Meters' });
+  const result = decodeSnapshot({ content: [{ type: 'text', text: JSON.stringify({ success: true, output: `${payload}\n${payload}\n` }) }] });
+  assert.equal(result.objects.length, 1);
+  assert.equal(result.documentId, '1');
+});
 void test('geometry edits, deletions, and document changes produce new revisions; unchanged geometry is stable', () => {
   const first = decode([object]);
   assert.equal(first.revision, decode([object]).revision);

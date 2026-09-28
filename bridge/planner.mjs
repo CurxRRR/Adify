@@ -1,6 +1,7 @@
 import { readLlmConfig } from './llm-config.mjs';
 import { requestLlmJson } from './llm-request.mjs';
 import { validateGeometry } from './rhino-model.mjs';
+import { referenceUserContent } from './model-references.mjs';
 
 const rhinoInstructions = `你是Adify建筑建模助手。输出一个纯 JSON 对象，不要 Markdown：{"summary":"中文方案概述，明确单位米与设计假设","objects":[{"type":"box","name":"构件名","layer":"图层名","origin":[0,0,0],"size":[1,1,1],"color":[240,240,240]}]}。
 这是新建概念模型，不是修改已有模型。只支持 box、sphere、cylinder。box 的 origin 是最小角点，size 为正的长宽高；sphere 的 origin 是中心，size[0] 是半径；cylinder 的 origin 是底面中心，size[0] 是半径，size[2] 是沿 Z 轴的高度。所有数值有限、绝对值小于1000、单位米。图层名只使用汉字字母数字空格下划线短横线。
@@ -18,7 +19,7 @@ export async function planModel(input, { config = readLlmConfig(), request = fet
         store: false,
         reasoning: { effort: config.reasoningEffort ?? 'low' },
         instructions: input.targets.length === 1 && input.targets[0] === 'rhino' ? rhinoInstructions : '你是Adify CAD 助手。为目标软件生成新建模型方案和代码。只新增对象，不删除场景，不读写文件，不运行系统命令。不声称代码已经执行。',
-        input: JSON.stringify({ prompt: input.prompt, targets: input.targets }),
+        input: [{ role: 'user', content: referenceUserContent(input, JSON.stringify({ prompt: input.prompt, targets: input.targets })) }],
         max_output_tokens: 14000,
       },
     });

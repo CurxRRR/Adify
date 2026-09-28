@@ -7,12 +7,23 @@ let connection;
 let pending;
 let idle;
 
+function parseSnapshotOutput(output) {
+  const records = output.trim().split(/\r?\n/).filter(Boolean);
+  for (let index = records.length - 1; index >= 0; index--) {
+    try {
+      const value = JSON.parse(records[index]);
+      if (Array.isArray(value?.objects) && Array.isArray(value?.skipped)) return value;
+    } catch { /* Rhino may include non-JSON console output before the result. */ }
+  }
+  throw new Error('Rhino 返回了无效场景');
+}
+
 export function decodeSnapshot(result) {
   if (mcpFailure(result)) throw new Error(mcpText(result));
   const envelope = JSON.parse(mcpText(result));
   const response = envelope.result ?? envelope;
   if (!response.success) throw new Error(response.message || 'Rhino 几何读取失败');
-  const snapshot = JSON.parse(response.output.trim());
+  const snapshot = parseSnapshotOutput(response.output);
   if (!Array.isArray(snapshot.objects) || !Array.isArray(snapshot.skipped) || !snapshot.documentId) throw new Error('Rhino 返回了无效场景');
   for (const obj of snapshot.objects) {
     if (!Array.isArray(obj.color) || obj.color.length !== 3 || !obj.color.every(value => Number.isInteger(value) && value >= 0 && value <= 255)) throw new Error('Rhino 返回了无效颜色');

@@ -4,6 +4,14 @@ type DesktopAppStatus = {
   detail: string;
 };
 
+type DesktopModelingReference = {
+  name: string;
+  kind: 'image' | 'video_frame';
+  intent: 'all' | 'form' | 'material' | 'motion';
+  imageUrl: string;
+  timeSeconds?: number;
+};
+
 type DesktopJobInput = {
   requestId?: string;
   prompt: string;
@@ -11,6 +19,9 @@ type DesktopJobInput = {
   safeMode: boolean;
   blenderSession?: string;
   blenderModelFile?: string;
+  rhinoSession?: string;
+  rhinoModelFile?: string;
+  references?: DesktopModelingReference[];
 };
 
 type DesktopJob = {
@@ -38,13 +49,46 @@ type DesktopModel = {
   id: string;
   name: string;
   nameZh: string;
+  domain: string;
+  kind: string;
+  tags: string[];
+  collections: string[];
+  capabilities: string[];
+  origin: {
+    type: string;
+    sourceName?: string;
+    sourceUrl?: string;
+    license?: string;
+    importedAt?: string;
+  };
+  representations: {
+    id: string;
+    file: string;
+    format: string;
+    formatLabel?: string;
+    application: string;
+    role: 'master' | 'editable' | 'derived' | 'exchange';
+    syncState: 'local' | 'synced' | 'syncing' | 'stale' | 'conflict' | 'missing' | 'error';
+    derivedFrom?: string;
+    contentHash?: string;
+    sizeBytes: number;
+    modifiedAt?: string;
+    available: boolean;
+  }[];
+  primaryRepresentationId: string;
   file: string;
   format: string;
   objectCount?: number;
   layerCount?: number;
   sizeBytes: number;
   directory: string;
+  syncState: 'local' | 'synced' | 'syncing' | 'stale' | 'conflict' | 'missing' | 'error';
+  available: boolean;
+  createdAt: string;
+  updatedAt: string;
 };
+
+type DesktopModelPatch = Partial<Pick<DesktopModel, 'name' | 'nameZh' | 'domain' | 'kind' | 'tags' | 'collections' | 'primaryRepresentationId'>>;
 
 type DesktopLaunchResult = {
   ok: boolean;
@@ -68,10 +112,12 @@ interface Window {
     cancelJob: (id: string) => Promise<{ cancelled: boolean }>;
     getJobs: (query?: { requestId: string; afterSequence?: number }) => Promise<{ jobs: DesktopJob[] }>;
     getModels: () => Promise<{ directory: string; models: DesktopModel[] }>;
-    importModel: () => Promise<{ cancelled: boolean; ok?: boolean; file?: string; imported?: boolean }>;
+    importModel: (targetModelId?: string) => Promise<{ cancelled: boolean; ok?: boolean; id?: string; file?: string; imported?: boolean }>;
+    updateModel: (modelId: string, patch: DesktopModelPatch) => Promise<{ ok: boolean; id: string }>;
     loadBlenderModel: (blenderSession: string, modelFile: string) => Promise<{ ok: boolean; modelFile: string; pid: number; reused: boolean }>;
+    activateSessionProject: (input: { software: 'blender' | 'rhino'; sessionId: string; modelFile: string; currentSessionId?: string; currentModelFile?: string }) => Promise<{ ok: boolean; modelFile: string; previousModelFile?: string; reused?: boolean }>;
     readModel: (fileName: string) => Promise<ArrayBuffer>;
-    deleteModel: (fileName: string) => Promise<{ ok: boolean }>;
+    deleteModel: (modelId: string) => Promise<{ ok: boolean; files?: string[] }>;
     launchApp: (
       appId: 'rhino' | 'blender',
       modelFile?: string,

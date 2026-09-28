@@ -39,7 +39,7 @@ for object_id in (rs.AllObjects() or []):
                 brep.Dispose()
             owned = True
         color = rs.ObjectColor(object_id)
-        item = {"id": str(object_id), "name": obj.Attributes.Name or "", "color": [color.R, color.G, color.B], "positions": [], "indices": [], "kind": "mesh"}
+        item = {"id": str(object_id), "name": str(obj.Attributes.Name or ""), "color": [int(color.R), int(color.G), int(color.B)], "positions": [], "indices": [], "kind": "mesh"}
         positions = item["positions"]
         indices = item["indices"]
         if meshes:
@@ -52,9 +52,9 @@ for object_id in (rs.AllObjects() or []):
                 for p in mesh.Vertices:
                     positions.extend([float(p.X), float(p.Y), float(p.Z)])
                 for f in mesh.Faces:
-                    indices.extend([offset + f.A, offset + f.B, offset + f.C])
+                    indices.extend([int(offset + f.A), int(offset + f.B), int(offset + f.C)])
                     if f.IsQuad:
-                        indices.extend([offset + f.A, offset + f.C, offset + f.D])
+                        indices.extend([int(offset + f.A), int(offset + f.C), int(offset + f.D)])
         elif isinstance(geometry, Rhino.Geometry.Curve):
             item["kind"] = "curve"
             for i in range(65):

@@ -13,13 +13,16 @@ contextBridge.exposeInMainWorld(
     cancelJob: (id) => ipcRenderer.invoke('modeling:cancel-job', id),
     getJobs: (query) => ipcRenderer.invoke('modeling:get-jobs', query),
     getModels: () => ipcRenderer.invoke('modeling:get-models'),
-    importModel: () => ipcRenderer.invoke('modeling:import-model'),
+    importModel: (targetModelId) => ipcRenderer.invoke('modeling:import-model', targetModelId),
+    updateModel: (modelId, patch) => ipcRenderer.invoke('modeling:update-model', modelId, patch),
     loadBlenderModel: (blenderSession, modelFile) =>
       ipcRenderer.invoke('modeling:load-blender-model', blenderSession, modelFile),
+    activateSessionProject: (input) =>
+      ipcRenderer.invoke('modeling:activate-session-project', input),
     readModel: (fileName) =>
       ipcRenderer.invoke('modeling:read-model', fileName),
-    deleteModel: (fileName) =>
-      ipcRenderer.invoke('modeling:delete-model', fileName),
+    deleteModel: (modelId) =>
+      ipcRenderer.invoke('modeling:delete-model', modelId),
     launchApp: (appId, modelFile) =>
       ipcRenderer.invoke('modeling:launch-app', appId, modelFile),
     minimizeWindow: () => ipcRenderer.send('window:minimize'),

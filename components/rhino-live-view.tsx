@@ -14,7 +14,7 @@ export type RhinoSnapshot = {
   objects: RhinoObject[]; skipped: { id: string; reason: string }[]; vertexCount: number;
 };
 
-export function useRhinoLive(enabled: boolean) {
+export function useRhinoLive(enabled: boolean, continuous = true) {
   const [snapshot, setSnapshot] = useState<RhinoSnapshot>();
   const [status, setStatus] = useState('连接 Rhino…');
   useEffect(() => {
@@ -37,12 +37,12 @@ export function useRhinoLive(enabled: boolean) {
       } catch {
         if (!disposed) setStatus('同步中断 · 请在 Rhino 运行 mcpstart');
       } finally {
-        if (!disposed) timer = setTimeout(poll, 1000);
+        if (!disposed && continuous) timer = setTimeout(poll, 1000);
       }
     };
     void poll();
     return () => { disposed = true; clearTimeout(timer); };
-  }, [enabled]);
+  }, [continuous, enabled]);
   return { snapshot, status };
 }
 
