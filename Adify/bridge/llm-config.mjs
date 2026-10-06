@@ -8,7 +8,7 @@ function timeoutValue(value, fallback) {
 }
 
 // Read only in the Node bridge. Never import credentials into the renderer.
-export function readLlmConfig(environment = process.env) {
+export function readLocalEnvironment(environment = process.env) {
   const values = {};
   const files = [new URL('../../.env.local', import.meta.url), new URL('../.env.local', import.meta.url)];
   if (environment.MODELING_CONFIG_FILE) files.push(environment.MODELING_CONFIG_FILE);
@@ -20,6 +20,11 @@ export function readLlmConfig(environment = process.env) {
     }
   }
   Object.assign(values, environment);
+  return values;
+}
+
+export function readLlmConfig(environment = process.env) {
+  const values = readLocalEnvironment(environment);
   const apiKey = values.LLM_API_KEY || values.OPENAI_API_KEY || '';
   const baseUrl = (values.LLM_BASE_URL || values.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
   let url;

@@ -39,6 +39,8 @@ import { assertJobCompleted } from '@/lib/job-result';
 import { RhinoLiveView, useRhinoLive } from '@/components/rhino-live-view';
 import { useBlenderLive } from '@/components/blender-live-view';
 import { fitModelCamera } from '@/lib/model-framing';
+import { VideoReferencePicker } from '@/components/video-reference-picker';
+import { imageReference, MAX_MODELING_REFERENCES, MAX_REFERENCE_TOTAL_BYTES, referenceBytes, type ModelingReference } from '@/lib/reference-media';
 
 const appCatalog = [
   {
@@ -99,14 +101,6 @@ type ModelingJobInput = {
 type TaskStatus = 'idle' | 'running' | 'success' | 'error';
 type Language = 'zh' | 'en';
 type ChatSession = { id: string; software: string; title: string };
-type ModelingReference = {
-  id: string;
-  name: string;
-  kind: 'image' | 'video_frame';
-  intent: 'all' | 'form' | 'material' | 'motion';
-  imageUrl: string;
-  timeSeconds?: number;
-};
 type SessionSnapshot = { jobId: string; taskStatus: TaskStatus; generatedCode: string; commandInput: ModelingJobInput | null; logs: LogEntry[] };
 const CHAT_STORAGE_KEY = 'adify.chat-sessions.v1';
 const MAX_SESSION_TURNS = 20;
@@ -119,97 +113,6 @@ type ModelContext = {
 
 const BRIDGE_URL = 'http://127.0.0.1:8765';
 const LEGACY_DEFAULT_PROMPT = '用 Blender 建一个两层现代别墅，包含落地窗、露台、泳池和庭院。';
-const MAX_MODELING_REFERENCES = 8;
-
-function mediaReady(element: HTMLImageElement | HTMLVideoElement, event: 'load' | 'loadeddata' | 'loadedmetadata') {
-  return new Promise<void>((resolve, reject) => {
-    const cleanup = () => {
-      window.clearTimeout(timer);
-      element.removeEventListener(event, ready);
-      element.removeEventListener('error', failed);
-    };
-    const ready = () => { cleanup(); resolve(); };
-    const failed = () => { cleanup(); reject(new Error('无法读取参考媒体')); };
-    const timer = window.setTimeout(failed, 15000);
-    element.addEventListener(event, ready, { once: true });
-    element.addEventListener('error', failed, { once: true });
-  });
-}
-
-function referenceFrameDataUrl(source: CanvasImageSource, width: number, height: number) {
-  const scale = Math.min(1, 1280 / Math.max(width, height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(width * scale));
-  canvas.height = Math.max(1, Math.round(height * scale));
-  const context = canvas.getContext('2d');
-  if (!context) throw new Error('无法处理参考图像');
-  context.drawImage(source, 0, 0, canvas.width, canvas.height);
-  let imageUrl = canvas.toDataURL('image/jpeg', 0.82);
-  if (imageUrl.length > 2_700_000) imageUrl = canvas.toDataURL('image/jpeg', 0.65);
-  if (imageUrl.length > 2_700_000) throw new Error('参考图像压缩后仍超过 2 MB');
-  return imageUrl;
-}
-
-async function imageReference(file: File): Promise<ModelingReference> {
-  if (file.size > 12 * 1024 * 1024) throw new Error(`图片 ${file.name} 超过 12 MB`);
-  const url = URL.createObjectURL(file);
-  try {
-    const image = new window.Image();
-    const loaded = mediaReady(image, 'load');
-    image.src = url;
-    await loaded;
-    if (!image.naturalWidth || !image.naturalHeight) throw new Error(`图片 ${file.name} 无法解码`);
-    return { id: crypto.randomUUID(), name: file.name, kind: 'image', intent: 'all', imageUrl: referenceFrameDataUrl(image, image.naturalWidth, image.naturalHeight) };
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
-function seekVideo(video: HTMLVideoElement, time: number) {
-  const target = Math.max(0, Math.min(time, Math.max(0, video.duration - 0.01)));
-  if (Math.abs(video.currentTime - target) < 0.001) return Promise.resolve();
-  return new Promise<void>((resolve, reject) => {
-    const cleanup = () => {
-      window.clearTimeout(timer);
-      video.removeEventListener('seeked', ready);
-      video.removeEventListener('error', failed);
-    };
-    const ready = () => { cleanup(); resolve(); };
-    const failed = () => { cleanup(); reject(new Error('无法读取视频关键帧')); };
-    const timer = window.setTimeout(failed, 15000);
-    video.addEventListener('seeked', ready, { once: true });
-    video.addEventListener('error', failed, { once: true });
-    video.currentTime = target;
-  });
-}
-
-async function videoReferences(file: File): Promise<ModelingReference[]> {
-  if (file.size > 80 * 1024 * 1024) throw new Error(`视频 ${file.name} 超过 80 MB`);
-  const url = URL.createObjectURL(file);
-  try {
-    const video = document.createElement('video');
-    video.preload = 'auto';
-    video.muted = true;
-    const metadataLoaded = mediaReady(video, 'loadedmetadata');
-    video.src = url;
-    await metadataLoaded;
-    if (video.readyState < 2) await mediaReady(video, 'loadeddata');
-    if (!Number.isFinite(video.duration) || video.duration <= 0 || !video.videoWidth || !video.videoHeight) throw new Error(`视频 ${file.name} 无法解码`);
-    const times = video.duration < 1 ? [0] : [0.05, 0.35, 0.65, 0.95].map((ratio) => video.duration * ratio);
-    const frames: ModelingReference[] = [];
-    for (const time of times) {
-      await seekVideo(video, time);
-      frames.push({
-        id: crypto.randomUUID(), name: file.name, kind: 'video_frame', intent: 'motion',
-        imageUrl: referenceFrameDataUrl(video, video.videoWidth, video.videoHeight), timeSeconds: Math.round(time * 10) / 10,
-      });
-    }
-    return frames;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
 export default function Home() {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [language, setLanguage] = useState<Language>('zh');
@@ -236,6 +139,7 @@ export default function Home() {
   const [sessionReferences, setSessionReferences] = useState<Record<string, ModelingReference[]>>({});
   const [previewModelFiles, setPreviewModelFiles] = useState<string[]>([]);
   const [referenceBusy, setReferenceBusy] = useState(false);
+  const [videoQueue, setVideoQueue] = useState<{ id: string; file: File; sessionId: string }[]>([]);
   const [libraryCollapsed, setLibraryCollapsed] = useState(false);
   const [modelDirectory, setModelDirectory] = useState('');
   const [launchingApps, setLaunchingApps] = useState<string[]>([]);
@@ -346,36 +250,37 @@ export default function Home() {
     setLogs((current) => [...current.slice(-7), { time, tone, text }]);
   }, []);
 
-  const addReferenceFiles = async (files: File[]) => {
-    if (referenceBusy || !files.length) return;
-    const sessionId = activeSessionId;
-    const remaining = MAX_MODELING_REFERENCES - (sessionReferences[sessionId]?.length || 0);
-    if (remaining <= 0) {
-      addLog('warn', language === 'zh' ? `每个会话最多 ${MAX_MODELING_REFERENCES} 张参考图` : `Each conversation supports up to ${MAX_MODELING_REFERENCES} reference images`);
-      return;
+  const appendReferences = (sessionId: string, created: ModelingReference[]) => {
+    const combined = [...(sessionReferences[sessionId] || []), ...created];
+    if (combined.length > MAX_MODELING_REFERENCES) throw new Error(language === 'zh' ? `每个会话最多 ${MAX_MODELING_REFERENCES} 张参考图` : `Up to ${MAX_MODELING_REFERENCES} references per conversation`);
+    if (combined.reduce((sum, reference) => sum + referenceBytes(reference), 0) > MAX_REFERENCE_TOTAL_BYTES) {
+      throw new Error(language === 'zh' ? '参考图像总大小超过 16 MB，请减少选择。' : 'References exceed 16 MB in total. Select fewer frames.');
     }
+    setSessionReferences(current => ({ ...current, [sessionId]: combined }));
+    addLog('good', language === 'zh' ? `已加入 ${created.length} 张视觉参考` : `Added ${created.length} visual references`);
+  };
+
+  const addReferenceFiles = async (files: File[]) => {
+    if (referenceBusy || videoQueue.length || running || !files.length) return;
+    const sessionId = activeSessionId;
     setReferenceBusy(true);
     try {
+      if (files.length > 4) throw new Error(language === 'zh' ? '一次最多选择 4 个文件。' : 'Select up to 4 files at a time.');
       const created: ModelingReference[] = [];
-      for (const file of files.slice(0, 4)) {
+      const videos: { id: string; file: File; sessionId: string }[] = [];
+      for (const file of files) {
         const extension = file.name.split('.').pop()?.toLowerCase();
         const isImage = file.type.startsWith('image/') || ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(extension || '');
         const isVideo = file.type.startsWith('video/') || ['mp4', 'webm'].includes(extension || '');
         if (!isImage && !isVideo) throw new Error(`不支持的参考文件：${file.name}`);
-        const references = isImage ? [await imageReference(file)] : await videoReferences(file);
-        created.push(...references.slice(0, remaining - created.length));
-        if (created.length >= remaining) break;
+        if (isImage) created.push(await imageReference(file));
+        else videos.push({ id: crypto.randomUUID(), file, sessionId });
       }
-      const totalBytes = [...(sessionReferences[sessionId] || []), ...created]
-        .reduce((sum, reference) => sum + Math.floor((reference.imageUrl.split(',')[1]?.length || 0) * 0.75), 0);
-      if (totalBytes > 10 * 1024 * 1024) throw new Error(language === 'zh' ? '参考图像总大小超过 10 MB' : 'Reference images exceed 10 MB in total');
-      setSessionReferences((current) => ({ ...current, [sessionId]: [...(current[sessionId] || []), ...created] }));
-      addLog('good', language === 'zh' ? `已加入 ${created.length} 张视觉参考` : `Added ${created.length} visual references`);
+      if (created.length) appendReferences(sessionId, created);
+      setVideoQueue(videos);
     } catch (error) {
       addLog('warn', error instanceof Error ? error.message : language === 'zh' ? '参考媒体处理失败' : 'Failed to process reference media');
-    } finally {
-      setReferenceBusy(false);
-    }
+    } finally { setReferenceBusy(false); }
   };
 
   const removeReference = (id: string) => {
@@ -1073,7 +978,7 @@ export default function Home() {
     <div className="relative flex items-center gap-2">
           <span className="flex items-center gap-1 text-[10px] text-[var(--muted-text)]">
             <span
-              className={`size-1.5 rounded-full ${bridgeOnline ? 'bg-[var(--signal)]' : 'bg-[var(--danger)]'}`}
+              className={`size-1.5 rounded-full ${bridgeOnline ? 'bg-[var(--primary)]' : 'bg-[var(--danger)]'}`}
             />
             {language === 'zh'
               ? bridgeOnline
@@ -1101,13 +1006,13 @@ export default function Home() {
               <div className="grid grid-cols-2 gap-1">
                 <button
                   onClick={() => changeLanguage('zh')}
-                  className={`h-9 rounded-md border text-xs ${language === 'zh' ? 'border-[var(--signal)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)]'}`}
+                  className={`h-9 rounded-md border text-xs ${language === 'zh' ? 'border-[var(--signal-border)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)]'}`}
                 >
                   {language === 'zh' ? '中文' : 'Chinese'}
                 </button>
                 <button
                   onClick={() => changeLanguage('en')}
-                  className={`h-9 rounded-md border text-xs ${language === 'en' ? 'border-[var(--signal)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)]'}`}
+                  className={`h-9 rounded-md border text-xs ${language === 'en' ? 'border-[var(--signal-border)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)]'}`}
                 >
                   {language === 'zh' ? '英文' : 'English'}
                 </button>
@@ -1118,14 +1023,14 @@ export default function Home() {
               <div className="grid grid-cols-2 gap-1">
                 <button
                   onClick={() => setTheme('dark')}
-                  className={`flex h-9 items-center justify-center gap-1.5 rounded-md border text-xs ${theme === 'dark' ? 'border-[var(--signal)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)]'}`}
+                  className={`flex h-9 items-center justify-center gap-1.5 rounded-md border text-xs ${theme === 'dark' ? 'border-[var(--signal-border)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)]'}`}
                 >
                   <Moon className="size-3.5" />
                   {language === 'zh' ? '黑色' : 'Dark'}
                 </button>
                 <button
                   onClick={() => setTheme('light')}
-                  className={`flex h-9 items-center justify-center gap-1.5 rounded-md border text-xs ${theme === 'light' ? 'border-[var(--signal)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)]'}`}
+                  className={`flex h-9 items-center justify-center gap-1.5 rounded-md border text-xs ${theme === 'light' ? 'border-[var(--signal-border)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)]'}`}
                 >
                   <Sun className="size-3.5" />
                   {language === 'zh' ? '白色' : 'Light'}
@@ -1140,15 +1045,10 @@ export default function Home() {
     <main
       className={`theme-${theme} h-screen overflow-hidden bg-[var(--app-bg)] text-[var(--text)] transition-colors duration-300`}
     >
-      <header className="adify-titlebar flex h-7 items-stretch border-b border-[var(--line)] bg-[#202020] pl-0 pr-36 text-[#ededed]">
-        <div className="flex items-center">
-          <div className="grid h-full w-7 shrink-0 place-items-center bg-[#cef20d]">
-            {/* oxlint-disable-next-line next/no-img-element -- Local SVG in the Electron renderer needs no image server. */}
-            <img src="./adify-logo.svg" alt="" aria-hidden="true" className="size-4" />
-          </div>
-          <h1 className="px-2 text-xs font-medium tracking-wide">
-            Adify
-          </h1>
+      <header className="adify-titlebar flex h-7 items-stretch justify-end border-b border-[var(--line)] bg-[var(--titlebar)] pl-0 pr-36 text-[var(--text)]">
+        <div className="grid h-full w-7 shrink-0 place-items-center bg-[#cef20d]">
+          {/* oxlint-disable-next-line next/no-img-element -- Local SVG in the Electron renderer needs no image server. */}
+          <img src="./adify-logo.svg" alt="Adify" className="size-4" />
         </div>
       </header>
 
@@ -1156,7 +1056,7 @@ export default function Home() {
         <section className="relative min-w-0 overflow-hidden border-r border-[var(--line)] bg-[var(--workspace)]">
           <ModelPreview
             taskStatus={taskStatus}
-            sessionBusy={sessionBusy || referenceBusy}
+            sessionBusy={sessionBusy || referenceBusy || videoQueue.length > 0}
             apps={apps}
             selected={selected}
             toggleApp={toggleApp}
@@ -1225,7 +1125,7 @@ export default function Home() {
           prompt={prompt}
           setPrompt={setPrompt}
           running={running}
-          sessionBusy={sessionBusy || referenceBusy}
+          sessionBusy={sessionBusy || referenceBusy || videoQueue.length > 0}
           references={activeReferences}
           referenceBusy={referenceBusy}
           onAddReferences={addReferenceFiles}
@@ -1242,6 +1142,13 @@ export default function Home() {
           language={language}
         />
       </div>
+      {videoQueue[0] ? <VideoReferencePicker key={videoQueue[0].id} file={videoQueue[0].file} language={language}
+        capacity={MAX_MODELING_REFERENCES - (sessionReferences[videoQueue[0].sessionId]?.length || 0)}
+        onCancel={() => setVideoQueue(current => current.slice(1))}
+        onConfirm={frames => {
+          appendReferences(videoQueue[0].sessionId, frames);
+          setVideoQueue(current => current.slice(1));
+        }} /> : null}
       {confirmRequest ? (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/60">
           <div
@@ -1272,7 +1179,7 @@ export default function Home() {
                     setConfirmRequest(null);
                     action?.();
                   }}
-                  className="h-9 rounded-none border border-[var(--line)] bg-[var(--panel)] px-3 text-xs text-[var(--text)] transition-colors hover:border-[var(--signal)] hover:text-[var(--signal)]"
+                  className="h-9 rounded-none border border-[var(--line)] bg-[var(--panel)] px-3 text-xs text-[var(--text)] transition-colors hover:border-[var(--signal-border)] hover:text-[var(--signal)]"
                 >
                   {confirmRequest.secondaryLabel}
                 </button>
@@ -1284,7 +1191,7 @@ export default function Home() {
                   setConfirmRequest(null);
                   action();
                 }}
-                className={`h-9 rounded-none border bg-[var(--panel)] px-3 text-xs transition-colors hover:text-[var(--primary-foreground)] ${confirmRequest.tone === 'signal' ? 'border-[var(--signal)] text-[var(--signal)] hover:bg-[var(--signal)]' : 'border-[var(--danger)] text-[var(--danger)] hover:bg-[var(--danger)]'}`}
+                className={`h-9 rounded-none border bg-[var(--panel)] px-3 text-xs transition-colors hover:text-[var(--primary-foreground)] ${confirmRequest.tone === 'signal' ? 'border-[var(--signal-border)] text-[var(--signal)] hover:bg-[var(--primary)]' : 'border-[var(--danger)] text-[var(--danger)] hover:bg-[var(--danger)]'}`}
               >
                 {confirmRequest.confirmLabel}
               </button>
@@ -1427,7 +1334,7 @@ function ModelPreview({
       className="relative size-full min-h-0 overflow-hidden bg-[var(--workspace)]"
       data-camera-view={activeView.direction}
     >
-      <div className="pointer-events-none absolute top-0 left-0 z-20 flex h-5 items-center gap-1 border-r border-b border-[var(--signal)] bg-[var(--signal)] px-[2px] text-[11px] font-medium text-[var(--primary-foreground)]">
+      <div className="pointer-events-none absolute top-0 left-0 z-20 flex h-5 items-center gap-1 border-r border-b border-[var(--signal-border)] bg-[var(--primary)] px-[2px] text-[11px] font-medium text-[var(--primary-foreground)]">
         <span>{language === 'zh' ? '零' : '00'}</span>
         <span>{previewOnly ? language === 'zh' ? '只读预览' : 'Read-only Preview' : language === 'zh' ? '自由窗口' : 'Free View'}</span>
       </div>
@@ -1445,7 +1352,7 @@ function ModelPreview({
           return (
             <div
               key={app.id}
-              className={`flex h-5 shrink-0 overflow-hidden border border-t-0 text-[11px] transition-colors ${active ? 'border-[var(--signal)] bg-[var(--signal-soft)] text-[var(--text)]' : 'border-[var(--line)] bg-[var(--panel)] text-[var(--muted-text)]'}`}
+              className={`flex h-5 shrink-0 overflow-hidden border border-t-0 text-[11px] transition-colors ${active ? 'border-[var(--signal-border)] bg-[var(--signal-soft)] text-[var(--text)]' : 'border-[var(--line)] bg-[var(--panel)] text-[var(--muted-text)]'}`}
             >
               <button
                 type="button"
@@ -1473,7 +1380,7 @@ function ModelPreview({
                 <Icon className="size-3.5" />
                 <span>{app.name}</span>
                 <span
-                  className={`size-1 rounded-full ${app.state === 'connected' ? 'bg-[var(--signal)]' : app.state === 'offline' ? 'bg-[var(--danger)]' : 'bg-[#c68a45]'}`}
+                  className={`size-1 rounded-full ${app.state === 'connected' ? 'bg-[var(--primary)]' : app.state === 'offline' ? 'bg-[var(--danger)]' : 'bg-[#c68a45]'}`}
                 />
               </button>
               {launchId ? (
@@ -1495,7 +1402,7 @@ function ModelPreview({
                         ? 'Launch Rhino with the current model'
                         : 'Launch Blender'
                   }
-                  className="grid w-7 place-items-center border-l border-[var(--line)] transition-colors hover:bg-[var(--signal)] hover:text-[var(--primary-foreground)] disabled:opacity-50"
+                  className="grid w-7 place-items-center border-l border-[var(--line)] transition-colors hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] disabled:opacity-50"
                 >
                   {launching ? (
                     <LoaderCircle className="size-3 animate-spin" />
@@ -1560,7 +1467,7 @@ function ModelPreview({
                   modelFiles={modelFiles}
                   modelRevision={modelRevision}
                 />}
-                <span className="absolute top-0 left-0 z-10 flex max-w-full items-center gap-1 border-r border-b border-[var(--signal)] bg-[var(--signal)] px-[2px] py-[1px] text-[var(--primary-foreground)]">
+                <span className="absolute top-0 left-0 z-10 flex max-w-full items-center gap-1 border-r border-b border-[var(--signal-border)] bg-[var(--primary)] px-[2px] py-[1px] text-[var(--primary-foreground)]">
                   <span className="text-[11px] font-medium">
                     {viewNumber(index)}
                   </span>
@@ -1640,7 +1547,7 @@ function ModelPreview({
             </Button>
             <Button
               onClick={addView}
-              className="h-9 rounded-none bg-[var(--signal)] text-xs text-[var(--primary-foreground)]"
+              className="h-9 rounded-none bg-[var(--primary)] text-xs text-[var(--primary-foreground)]"
             >
               {language === 'zh' ? '创建' : 'Create'}
             </Button>
@@ -1725,7 +1632,7 @@ function ModelPreview({
         </div>
       </section>
       {taskStatus === 'running' ? (
-        <div className="model-scan pointer-events-none absolute inset-x-0 h-px bg-[var(--signal)]" />
+        <div className="model-scan pointer-events-none absolute inset-x-0 h-px bg-[var(--primary)]" />
       ) : null}
     </div>
   );
@@ -2256,7 +2163,7 @@ function ModelLibraryPanel({
           aria-label={language === 'zh' ? '展开模型列表' : 'Expand model library'}
           className="group relative h-full w-full"
         >
-          <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-[var(--line)] transition-colors group-hover:bg-[var(--signal)]" />
+          <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-[var(--line)] transition-colors group-hover:bg-[var(--primary)]" />
         </button>
       </aside>
     );
@@ -2320,7 +2227,7 @@ function ModelLibraryPanel({
                         className="flex min-w-0 flex-1 items-start gap-2 text-left disabled:opacity-50"
                       >
                       <span
-                        className={`grid size-7 shrink-0 place-items-center border ${active ? 'border-[var(--signal)] text-[var(--signal)]' : 'border-[var(--line)] text-[var(--muted-text)]'}`}
+                        className={`grid size-7 shrink-0 place-items-center border ${active ? 'border-[var(--signal-border)] text-[var(--signal)]' : 'border-[var(--line)] text-[var(--muted-text)]'}`}
                       >
                         <Cuboid className="size-3.5" />
                       </span>
@@ -2331,7 +2238,7 @@ function ModelLibraryPanel({
                           </span>
                           {loaded ? (
                             <span className="flex shrink-0 items-center gap-1 text-[9px] text-[var(--signal)]">
-                              <span className="size-1 rounded-full bg-[var(--signal)]" />
+                              <span className="size-1 rounded-full bg-[var(--primary)]" />
                               {language === 'zh' ? '编辑中' : 'Editing'}
                             </span>
                           ) : model.syncState !== 'local' ? (
@@ -2368,7 +2275,7 @@ function ModelLibraryPanel({
                           aria-expanded={expandedModelId === model.id}
                           aria-label={language === 'zh' ? `模型详情 ${model.nameZh}` : `Model details ${model.name}`}
                           onClick={() => setExpandedModelId(current => current === model.id ? '' : model.id)}
-                          className="grid size-6 place-items-center border border-[var(--line)] text-[var(--muted-text)] hover:border-[var(--signal)] hover:text-[var(--signal)]"
+                          className="grid size-6 place-items-center border border-[var(--line)] text-[var(--muted-text)] hover:border-[var(--signal-border)] hover:text-[var(--signal)]"
                         >
                           {expandedModelId === model.id ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
                         </button>
@@ -2417,7 +2324,7 @@ function ModelLibraryPanel({
             type="button"
             onClick={continueSelectedModel}
             disabled={!selectedModelId || editingDisabled}
-            className="h-11 rounded-none bg-[var(--signal)] px-2 text-xs text-[var(--primary-foreground)]"
+            className="h-11 rounded-none bg-[var(--primary)] px-2 text-xs text-[var(--primary-foreground)]"
           >
             <Cuboid className="size-4" />
             {language === 'zh' ? '继续编辑' : 'Continue Editing'}
@@ -2519,7 +2426,7 @@ function ModelAssetDetails({
         <div className="space-y-1">
           {model.representations.map(item => (
             <div key={item.id} className="flex items-center gap-2 border border-[var(--line)] px-2 py-1.5">
-              <span className={`size-1.5 shrink-0 rounded-full ${item.available ? item.syncState === 'conflict' || item.syncState === 'error' ? 'bg-[var(--danger)]' : 'bg-[var(--signal)]' : 'bg-[var(--muted-text)]'}`} />
+              <span className={`size-1.5 shrink-0 rounded-full ${item.available ? item.syncState === 'conflict' || item.syncState === 'error' ? 'bg-[var(--danger)]' : 'bg-[var(--primary)]' : 'bg-[var(--muted-text)]'}`} />
               <span className="min-w-0 flex-1 truncate font-mono" title={item.file}>{item.file}</span>
               <span className="shrink-0 text-[var(--soft-text)]">{item.role}</span>
               {item.id === model.primaryRepresentationId ? (
@@ -2538,7 +2445,7 @@ function ModelAssetDetails({
         <Button type="button" variant="outline" onClick={onAttachSource} className="h-8 rounded-none border-[var(--line)] text-[10px]">
           <Plus className="size-3" />{language === 'zh' ? '附加源文件' : 'Attach source'}
         </Button>
-        <Button type="button" disabled={saving} onClick={() => void save()} className="h-8 rounded-none bg-[var(--signal)] text-[10px] text-[var(--primary-foreground)]">
+        <Button type="button" disabled={saving} onClick={() => void save()} className="h-8 rounded-none bg-[var(--primary)] text-[10px] text-[var(--primary-foreground)]">
           <Save className="size-3" />{saving ? language === 'zh' ? '保存中…' : 'Saving…' : language === 'zh' ? '保存信息' : 'Save details'}
         </Button>
       </div>
@@ -2625,7 +2532,7 @@ function ChatSidebar({
             Adify
           </p>
           <span
-            className={`size-2 rounded-full ${running ? 'animate-pulse bg-[var(--signal)]' : 'bg-[var(--soft-text)]'}`}
+            className={`size-2 rounded-full ${running ? 'animate-pulse bg-[var(--primary)]' : 'bg-[var(--soft-text)]'}`}
           />
         </div>
         {headerActions}
@@ -2705,10 +2612,11 @@ function ChatSidebar({
               disabled={running || sessionBusy || previewOnly || references.length >= MAX_MODELING_REFERENCES}
               onClick={() => referenceInput.current?.click()}
               aria-label={language === 'zh' ? '添加图片或视频参考' : 'Add image or video reference'}
-              className="grid size-6 place-items-center border border-[var(--line)] text-[var(--muted-text)] hover:border-[var(--signal)] hover:text-[var(--signal)] disabled:opacity-40"
+              className="grid size-6 place-items-center border border-[var(--line)] text-[var(--muted-text)] hover:border-[var(--signal-border)] hover:text-[var(--signal)] disabled:opacity-40"
             >
               {referenceBusy ? <LoaderCircle className="size-3 animate-spin" /> : <Paperclip className="size-3" />}
             </button>
+            <span title={language === 'zh' ? '参考图数量' : 'Reference images'}>{references.length}/{MAX_MODELING_REFERENCES} {language === 'zh' ? '图' : 'images'}</span>
             <span className={limitReached ? 'text-[var(--danger)]' : ''}>{turnCount}/{maxTurns}</span>
           </span>
         </div>
@@ -2739,7 +2647,7 @@ function ChatSidebar({
           )) : (
             <button type="button" disabled={running || sessionBusy || previewOnly} onClick={() => referenceInput.current?.click()} className="flex h-full w-full items-center justify-center gap-1.5 text-[9px] text-[var(--soft-text)] hover:text-[var(--signal)] disabled:opacity-40">
               <Paperclip className="size-3" />
-              {language === 'zh' ? '添加图片 / 视频参考（视频自动抽取关键帧）' : 'Add image / video reference (videos become keyframes)'}
+              {language === 'zh' ? '添加图片 / 视频参考（视频筛选参考帧）' : 'Add image / video reference (select video reference frames)'}
             </button>
           )}
         </div>
@@ -2758,7 +2666,7 @@ function ChatSidebar({
           <Button
             onClick={running ? () => void stopJob().catch(() => undefined) : submit}
             disabled={running ? !jobId.startsWith('JOB-') : sessionBusy || previewOnly || limitReached || !prompt.trim() || selectedCount === 0}
-            className={`h-11 w-full rounded-none text-[var(--primary-foreground)] hover:brightness-95 ${running ? 'bg-[var(--danger)]' : 'bg-[var(--signal)]'}`}
+            className={`h-11 w-full rounded-none text-[var(--primary-foreground)] hover:brightness-95 ${running ? 'bg-[var(--danger)]' : 'bg-[var(--primary)]'}`}
           >
             <Play className="size-4 fill-current" />
             {language === 'zh'

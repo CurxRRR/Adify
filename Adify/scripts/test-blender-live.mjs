@@ -1,3 +1,4 @@
+import { findModelingApplication } from '../bridge/platform.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -7,7 +8,8 @@ import { runBlenderAgent } from '../bridge/blender-agent.mjs';
 import { mcpText } from '../bridge/rhino-mcp.mjs';
 
 const directory = path.resolve('outputs', `blender-live-${Date.now()}`);
-const executable = process.env.BLENDER_EXE || 'C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe';
+const executable = await findModelingApplication('blender');
+if (!executable) throw new Error('未找到 Blender，请安装 Blender 或在 .env.local 配置 BLENDER_EXE');
 let child, session;
 const previews = [];
 let turn = 0;

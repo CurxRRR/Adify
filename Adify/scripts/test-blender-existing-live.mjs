@@ -1,3 +1,4 @@
+import { findModelingApplication } from '../bridge/platform.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { copyFile, mkdir } from 'node:fs/promises';
@@ -5,18 +6,19 @@ import { spawn } from 'node:child_process';
 import { prepareBlenderSession, readBlenderPreview } from '../bridge/blender-session.mjs';
 import { mcpFailure, mcpText } from '../bridge/rhino-mcp.mjs';
 
-const source = path.resolve('outputs', 'assets', 'human-base-meshes', 'stylized-female-unrigged.blend');
+const source = path.resolve('..', 'models-examples', 'stylized-female-unrigged.blend');
 const directory = path.resolve('outputs', `blender-existing-live-${Date.now()}`);
 const modelFile = 'stylized-female-unrigged.blend';
-const executable = process.env.BLENDER_EXE || 'C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe';
-let child;
+const executable = await findModelingApplication('blender');
+if (!executable) throw new Error('未找到 Blender，请安装 Blender 或在 .env.local 配置 BLENDER_EXE');
+let child, originalNames;
 
-async function verifySavedBlend(file) {
+async function verifySavedBlend(file, names) {
   const expression = [
     'import bpy',
     'body = bpy.data.objects["RigTest_Body"]',
     'rig = bpy.data.objects["验证续编骨架"]',
-    'assert len(bpy.data.objects) == 4',
+    `assert set(o.name for o in bpy.context.scene.objects) == set(${JSON.stringify([...names, '验证续编骨架'])})`,
     'assert body.parent == rig',
     'assert any(modifier.type == "ARMATURE" for modifier in body.modifiers)',
     'assert rig.animation_data and rig.animation_data.action',
@@ -55,6 +57,9 @@ try {
   };
   try {
     const summary = await call('get_document_summary', {});
+    originalNames = summary.objects.map(object => object.name);
+    assert.equal(originalNames.includes('验证续编骨架'), false);
+    const initialAnimationCount = summary.objects.filter(object => object.animation).length;
     const body = summary.objects.find(object => object.name === 'RigTest_Body');
     assert.ok(body);
     const rig = await call('create_armature', { name: '验证续编骨架', display: 'STICK', bones: [
@@ -68,13 +73,13 @@ try {
       { frame: 12, bone: 'spine', rotation: [0, 0, -6] },
     ] });
     const saved = await call('save_document', {});
-    assert.equal(saved.object_count, 4);
-    assert.equal(saved.animation_count, 1);
+    assert.equal(saved.object_count, summary.object_count + 1);
+    assert.equal(saved.animation_count, initialAnimationCount + 1);
   } finally {
     await mcp.close();
   }
-  await verifySavedBlend(path.join(directory, modelFile));
-  console.log(JSON.stringify({ passed: true, modelFile: path.join(directory, modelFile), preservedObjects: 3, reusedProject: true }));
+  await verifySavedBlend(path.join(directory, modelFile), originalNames);
+  console.log(JSON.stringify({ passed: true, modelFile: path.join(directory, modelFile), preservedObjects: originalNames.length, reusedProject: true }));
 } finally {
   child?.kill();
 }

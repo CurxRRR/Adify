@@ -1,6 +1,8 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { access } from 'node:fs/promises';
+import { pythonExecutable } from './platform.mjs';
+import { readLocalEnvironment } from './llm-config.mjs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport, getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js';
 
@@ -13,12 +15,13 @@ export function mcpFailure(result) {
 }
 
 async function createConnection() {
-  const workspace = process.env.MODELING_CONFIG_FILE ? path.dirname(process.env.MODELING_CONFIG_FILE) : fileURLToPath(new URL('../../', import.meta.url));
-  const server = process.env.RHINO_MCP_SERVER_DIRECTORY || path.join(workspace, 'rhinomcp', 'server');
-  const python = path.join(server, '.venv', 'Scripts', 'python.exe');
-  try { await access(python); } catch { throw new Error('RhinoMCP 环境未安装，请在 rhinomcp/server 运行 uv sync --frozen'); }
+  const environment = readLocalEnvironment();
+  const workspace = environment.MODELING_CONFIG_FILE ? path.dirname(environment.MODELING_CONFIG_FILE) : fileURLToPath(new URL('../../', import.meta.url));
+  const server = environment.RHINO_MCP_SERVER_DIRECTORY || path.join(workspace, 'rhinomcp', 'server');
+  const python = environment.RHINO_MCP_PYTHON || pythonExecutable(server);
+  try { await access(python); } catch { throw new Error('RhinoMCP 环境未安装，请在 rhinomcp/server 运行 uv sync --frozen --extra validation，或检查 RHINO_MCP_SERVER_DIRECTORY / RHINO_MCP_PYTHON'); }
   const transport = new StdioClientTransport({ command: python, args: ['-c', 'from rhinomcp.server import main; main()'], cwd: server, stderr: 'pipe', env: {
-    ...getDefaultEnvironment(), PYTHONUNBUFFERED: '1', RHINO_HOST: '127.0.0.1', RHINO_PORT: process.env.RHINO_MCP_PORT || '1999', RHINO_VALIDATE: 'strict', RHINO_PERCEPTION: '1',
+    ...getDefaultEnvironment(), PYTHONUNBUFFERED: '1', RHINO_HOST: '127.0.0.1', RHINO_PORT: environment.RHINO_MCP_PORT || '1999', RHINO_VALIDATE: 'strict', RHINO_PERCEPTION: '1',
   } });
   transport.stderr?.on('data', () => {});
   const client = new Client({ name: 'adify-rhino', version: '1.0.0' });

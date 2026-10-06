@@ -4,39 +4,53 @@ import os from 'node:os';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 
 const root = process.cwd();
-const packagedExecutable = process.argv[2];
-const executable = packagedExecutable
-  ? path.resolve(root, packagedExecutable)
-  : path.join(root, 'node_modules', 'electron', 'dist', 'electron.exe');
-const args = packagedExecutable ? [] : ['.'];
-const environment = { ...process.env, ELECTRON_SMOKE_TEST: '1' };
-const fixtureDirectory = await mkdtemp(path.join(os.tmpdir(), 'adify-smoke-models-'));
-environment.MODELING_MODEL_DIRECTORY = fixtureDirectory;
-for (const file of ['smoke.3dm', 'empty-a.blend', 'empty-b.blend']) {
-  await writeFile(path.join(fixtureDirectory, file), 'smoke fixture');
-  if (file.endsWith('.blend')) {
-    await writeFile(path.join(fixtureDirectory, file + '.preview.json'), JSON.stringify({
-      documentId: file, name: file, units: 'Meters', revision: file,
-      objects: [], skipped: [], vertexCount: 0,
-    }));
-  }
+let packagedExecutable = process.argv[2];
+if (packagedExecutable === '--packaged') {
+  packagedExecutable = process.platform === 'darwin'
+    ? `release/${process.arch === 'x64' ? 'mac' : `mac-${process.arch}`}/Adify.app/Contents/MacOS/Adify`
+    : 'release/win-unpacked/Adify.exe';
+} else if (packagedExecutable?.endsWith('.app')) {
+  packagedExecutable = path.join(packagedExecutable, 'Contents', 'MacOS', 'Adify');
 }
+const executable = packagedExecutable ? path.resolve(root, packagedExecutable) : (await import('electron')).default;
+const fixtureDirectory = await mkdtemp(path.join(os.tmpdir(), 'adify-smoke-'));
+const environment = {
+  ...process.env, ELECTRON_SMOKE_TEST: '1',
+  ELECTRON_SMOKE_USER_DATA: path.join(fixtureDirectory, 'user-data'),
+  MODELING_MODEL_DIRECTORY: path.join(fixtureDirectory, 'models'),
+  MODELING_CONFIG_FILE: path.join(fixtureDirectory, '.env.local'),
+};
 delete environment.ELECTRON_RUN_AS_NODE;
 
-const child = spawn(executable, args, {
-  cwd: root,
-  env: environment,
-  stdio: 'inherit',
-});
-
-const timer = setTimeout(() => {
-  child.kill();
-  console.error('Electron smoke test timed out');
+try {
+  const { mkdir } = await import('node:fs/promises');
+  await mkdir(environment.MODELING_MODEL_DIRECTORY);
+  await writeFile(environment.MODELING_CONFIG_FILE, '');
+  for (const file of ['smoke.3dm', 'empty-a.blend', 'empty-b.blend']) {
+    await writeFile(path.join(environment.MODELING_MODEL_DIRECTORY, file), 'smoke fixture');
+    if (file.endsWith('.blend')) {
+      await writeFile(path.join(environment.MODELING_MODEL_DIRECTORY, file + '.preview.json'), JSON.stringify({
+        documentId: file, name: file, units: 'Meters', revision: file,
+        objects: [], skipped: [], vertexCount: 0,
+      }));
+    }
+  }
+  await new Promise((resolve, reject) => {
+    const child = spawn(executable, packagedExecutable ? [] : ['.'], { cwd: root, env: environment, stdio: 'inherit' });
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      reject(new Error('Electron smoke test timed out'));
+    }, 60000);
+    child.once('error', error => { clearTimeout(timer); reject(error); });
+    child.once('exit', (code, signal) => {
+      clearTimeout(timer);
+      if (code === 0) resolve();
+      else reject(new Error(`Electron smoke test failed (${signal || code})`));
+    });
+  });
+} catch (error) {
+  console.error(error.message);
   process.exitCode = 1;
-}, 20000);
-
-child.on('exit', async (code) => {
-  clearTimeout(timer);
+} finally {
   await rm(fixtureDirectory, { recursive: true, force: true });
-  if (process.exitCode !== 1) process.exitCode = code || 0;
-});
+}

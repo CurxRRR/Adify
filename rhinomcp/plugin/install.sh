@@ -17,9 +17,9 @@
 #   RHINO_PLUGIN_DIR=/path ./install.sh   # override the install location entirely
 #
 # Note: this is the Mac-only dev install path. The csproj's
-# CopyToRhinoPluginDir=true target is an alternate workflow that drops the .rhp
-# (without its dependent dlls) into the app bundle; prefer this script unless
-# you know you need that.
+# CopyToRhinoPluginDir=true target is an alternate workflow that copies the
+# complete build output to the user plugin directory (RhinoPluginDir can override
+# that destination). Neither workflow modifies the Rhino app bundle by default.
 
 set -euo pipefail
 

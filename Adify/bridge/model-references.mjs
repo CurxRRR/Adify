@@ -1,9 +1,9 @@
 const allowedKinds = new Set(['image', 'video_frame']);
 const allowedIntents = new Set(['all', 'form', 'material', 'motion']);
 const imagePattern = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
-const maxReferences = 8;
+const maxReferences = 16;
 const maxReferenceBytes = 2 * 1024 * 1024;
-const maxTotalBytes = 10 * 1024 * 1024;
+const maxTotalBytes = 16 * 1024 * 1024;
 
 export function validateModelingReferences(value) {
   if (value === undefined) return [];
@@ -20,9 +20,9 @@ export function validateModelingReferences(value) {
     const bytes = Buffer.byteLength(match[2], 'base64');
     if (!bytes || bytes > maxReferenceBytes) throw new Error(`参考图像 ${index + 1} 超过 2 MB`);
     totalBytes += bytes;
-    if (totalBytes > maxTotalBytes) throw new Error('参考图像总大小超过 10 MB');
+    if (totalBytes > maxTotalBytes) throw new Error('参考图像总大小超过 16 MB');
     const timeSeconds = kind === 'video_frame' && Number.isFinite(reference.timeSeconds) && reference.timeSeconds >= 0
-      ? Math.round(reference.timeSeconds * 10) / 10 : undefined;
+      ? Math.round(reference.timeSeconds * 100) / 100 : undefined;
     return { name, kind, intent, imageUrl: reference.imageUrl, ...(timeSeconds === undefined ? {} : { timeSeconds }) };
   });
 }

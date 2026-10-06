@@ -1,5 +1,5 @@
 {
-  "name": "mundus-cannon",
+  "name": "adify",
   "version": "0.1.0",
   "description": "Adify：Rhino、Blender、AutoCAD 与 SolidWorks 的本地建模助手",
   "private": true,
@@ -14,13 +14,16 @@
     "electron:dev": "node scripts/electron-dev.mjs",
     "electron:renderer": "vite build --config vite.electron.config.ts",
     "electron:smoke": "node scripts/electron-smoke.mjs",
-    "electron:smoke:packaged": "node scripts/electron-smoke.mjs \"release/win-unpacked/Adify.exe\"",
+    "electron:smoke:packaged": "node scripts/electron-smoke.mjs --packaged",
     "electron:pack": "npm run electron:renderer && electron-builder --dir",
-    "electron:build": "npm run electron:renderer && electron-builder --win nsis",
+    "electron:build": "npm run electron:renderer && electron-builder",
     "build": "vinext build",
     "start": "wrangler dev --config dist/server/wrangler.json",
     "lint": "oxlint",
-    "format": "oxfmt"
+    "format": "oxfmt",
+    "test": "node --test bridge/*.test.mjs electron/*.test.mjs scripts/job-result.test.mjs scripts/model-framing.test.mjs scripts/video-selection.test.mjs",
+    "electron:build:mac": "npm run electron:renderer && electron-builder --mac",
+    "electron:build:win": "npm run electron:renderer && electron-builder --win nsis"
   },
   "dependencies": {
     "@base-ui/react": "1.7.0",
@@ -93,6 +96,15 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true
+    },
+    "mac": {
+      "icon": "electron/adify.icns",
+      "category": "public.app-category.graphics-design",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "artifactName": "Adify-${version}-${arch}.${ext}"
     }
   }
 }

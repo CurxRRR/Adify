@@ -30,3 +30,7 @@ contextBridge.exposeInMainWorld(
     closeWindow: () => ipcRenderer.send('window:close'),
   }),
 );
+
+window.addEventListener('DOMContentLoaded', () => {
+  document.documentElement.dataset.platform = process.platform;
+});

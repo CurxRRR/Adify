@@ -1,5 +1,7 @@
 # AI 建模助手搭建方案
 
+> 历史架构方案，保留为长期路线参考。当前实现是 Adify（Electron + React + Node.js 桥接）直接调用 Rhino / Blender 工具；未实现下文的独立 CadQuery/OpenCascade 内核与统一特征重建系统。实际能力与 macOS / Windows 启动方式以 [Adify 文档](Adify/README.md)为准。
+
 ## 目标
 
 搭建一个本地运行的 AI 建模助手。用户通过中文描述、尺寸表、草图或工程图提出需求，系统将需求转换成结构化建模指令，再调用 Rhino、Blender、AutoCAD 和 SolidWorks 完成建模。

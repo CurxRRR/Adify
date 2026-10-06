@@ -8,21 +8,22 @@ import { runRhinoAgent } from './rhino-agent.mjs';
 import { runBlenderAgent } from './blender-agent.mjs';
 import { hasBlenderSession } from './blender-session.mjs';
 import { getRhinoSnapshot } from './rhino-snapshot.mjs';
-import { readLlmConfig } from './llm-config.mjs';
+import { readLlmConfig, readLocalEnvironment } from './llm-config.mjs';
 import { validateModelingReferences } from './model-references.mjs';
 
+const runtimeEnvironment = readLocalEnvironment();
 const HOST = '127.0.0.1';
-const DEFAULT_PORT = Number(process.env.MODELING_BRIDGE_PORT || 8765);
+const DEFAULT_PORT = Number(runtimeEnvironment.MODELING_BRIDGE_PORT || 8765);
 const allowedOrigins = new Set([
   'http://localhost:3000',
   'http://127.0.0.1:3000',
 ]);
 
 const software = [
-  { id: 'blender', name: 'Blender', port: Number(process.env.BLENDER_MCP_PORT || 9876), adapter: 'Blender MCP' },
+  { id: 'blender', name: 'Blender', port: Number(runtimeEnvironment.BLENDER_MCP_PORT || 9876), adapter: 'Blender MCP' },
   { id: 'autocad', name: 'AutoCAD', port: null, adapter: null },
   { id: 'solidworks', name: 'SolidWorks', port: null, adapter: null },
-  { id: 'rhino', name: 'Rhino', port: Number(process.env.RHINO_MCP_PORT || 1999), adapter: 'RhinoMCP' },
+  { id: 'rhino', name: 'Rhino', port: Number(runtimeEnvironment.RHINO_MCP_PORT || 1999), adapter: 'RhinoMCP' },
 ];
 const jobs = [];
 const jobControllers = new Map();
@@ -226,7 +227,7 @@ function readJson(req) {
     req.on('data', (chunk) => {
       if (settled) return;
       body += chunk;
-      if (body.length > 16 * 1024 * 1024) {
+      if (body.length > 24 * 1024 * 1024) {
         settled = true;
         reject(new Error('请求内容过大'));
       }

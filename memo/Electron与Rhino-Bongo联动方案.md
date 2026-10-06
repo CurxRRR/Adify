@@ -1,5 +1,7 @@
 # Electron 与 Rhino / Bongo 联动方案
 
+> 历史规划文档。Rhino / Blender 建模执行与预览同步已在 Adify 实现；Bongo 时间轴、关键帧、IK 和动画同步仍未实现。实际启动与平台支持见 [Adify 文档](../Adify/README.md)。下文的 Bongo 架构与示例是规划，不代表当前能力。
+
 ## 1. 目标
 
 让 Electron 建模控制台不只是读取和展示 Rhino 模型，还能与 Rhino、Bongo 双向联动：
@@ -9,11 +11,11 @@
 - 用户可以用中文空间语言控制零件和机构运动。
 - Rhino 中的修改可以反馈到 Electron，避免两个界面的模型状态不一致。
 
-## 2. 当前实现状态
+## 2. 实现状态（2026-10 更新）
 
 当前 Electron 原型已经能够：
 
-- 从 `C:\Users\ignis\Desktop\archon\mundus-cannon\models` 自动读取 `.3dm` 模型。
+- 从 当前模型库目录（源码模式默认 `sarva-bhava/models/`） 自动读取 `.3dm` 模型。
 - 在主视窗和三个子视窗中显示同一个模型。
 - 旋转、缩放并切换观察视角。
 - 检测 RhinoMCP 的本地端口 `1999` 是否在线。
@@ -26,7 +28,7 @@
 - 接收 Rhino 中各零件的实时变换矩阵。
 - 在 Electron 中播放 `.3dm` 内的 Bongo 动画。
 
-目前桥接服务处于 `staging-only` 状态，即任务只进入队列，不会真正执行。
+Adify 现有 Rhino / Blender 桥接可以真正执行建模任务，并保存文件和同步预览。此处规划的 Bongo 动画控制链路尚未接入。
 
 ## 3. 官方挖掘机模型如何运动
 

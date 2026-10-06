@@ -1,34 +1,36 @@
-import { app, BrowserWindow, dialog, ipcMain, screen } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { access, readFile, unlink } from 'node:fs/promises';
+import { access, readFile, unlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createJob, getJobs, getStatuses, cancelJob } from '../bridge/server.mjs';
+import { desktopDirectories, findModelingApplication, modelingLaunchCommand } from '../bridge/platform.mjs';
+import { readLocalEnvironment } from '../bridge/llm-config.mjs';
 import { getRhinoSnapshot, closeRhinoSnapshot } from '../bridge/rhino-snapshot.mjs';
 import { connectRhinoMcp, mcpFailure, mcpText } from '../bridge/rhino-mcp.mjs';
 import { writeEmptyRhinoModel } from '../bridge/rhino-model.mjs';
+import { saveRhinoFile, waitForRhinoDocument, isRhinoDocumentUnavailable } from '../bridge/rhino-files.mjs';
 import { prepareBlenderSession, resumeBlenderSession, readBlenderPreview, resolveBlendFile } from '../bridge/blender-session.mjs';
 import { deleteLibraryAsset, importLibraryModel, listLibraryModels, updateLibraryModel } from './model-library.mjs';
 
+app.setName('Adify');
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
-const previousUserData = path.join(app.getPath('appData'), '阿笛');
-if (existsSync(previousUserData) && !existsSync(app.getPath('userData'))) {
-  app.setPath('userData', previousUserData);
-}
+const userData = path.join(app.getPath('appData'), 'Adify');
+const previousUserData = ['mundus-cannon', '阿笛']
+  .map(name => path.join(app.getPath('appData'), name)).find(directory => existsSync(directory));
+app.setPath('userData', process.env.ELECTRON_SMOKE_TEST === '1'
+  ? process.env.ELECTRON_SMOKE_USER_DATA || path.join(os.tmpdir(), `adify-smoke-${process.pid}`)
+  : !existsSync(userData) && previousUserData ? previousUserData : userData);
 const projectRoot = path.resolve(currentDir, '..');
-const executableDirectory = path.dirname(process.execPath);
-const workspaceRoot = app.isPackaged
-  ? path.basename(executableDirectory) === 'win-unpacked'
-    ? path.resolve(executableDirectory, '../../..')
-    : executableDirectory
-  : path.resolve(projectRoot, '..');
-process.env.MODELING_CONFIG_FILE ||= path.join(workspaceRoot, '.env.local');
-const modelDirectory = process.env.MODELING_MODEL_DIRECTORY
-  ? path.resolve(process.env.MODELING_MODEL_DIRECTORY)
-  : path.join(workspaceRoot, 'models');
+const directories = desktopDirectories({ projectRoot, isPackaged: app.isPackaged, userData: app.getPath('userData') });
+process.env.MODELING_CONFIG_FILE ||= directories.configFile;
+const environment = readLocalEnvironment();
+const { createJob, getJobs, getStatuses, cancelJob } = await import('../bridge/server.mjs');
+const modelDirectory = environment.MODELING_MODEL_DIRECTORY
+  ? path.resolve(environment.MODELING_MODEL_DIRECTORY)
+  : directories.modelDirectory;
 const developmentUrl = process.env.ELECTRON_RENDERER_URL;
 const smokeTest = process.env.ELECTRON_SMOKE_TEST === '1';
 ipcMain.handle('modeling:rhino-snapshot', (_event, revision) => getRhinoSnapshot(revision));
@@ -59,88 +61,40 @@ function resolveModelFile(fileName) {
   return path.join(modelDirectory, fileName);
 }
 
-async function firstExistingFile(candidates) {
-  for (const candidate of candidates) {
-    if (!candidate) continue;
-    try {
-      await access(candidate);
-      return candidate;
-    } catch {
-      // Continue looking through known installation locations.
-    }
-  }
-  return null;
-}
-
-async function findBlenderExecutables() {
-  const root = path.join(
-    process.env.ProgramFiles || 'C:\\Program Files',
-    'Blender Foundation',
-  );
-  try {
-    const entries = await readdir(root, { withFileTypes: true });
-    return entries
-      .filter((entry) => entry.isDirectory())
-      .sort((left, right) =>
-        right.name.localeCompare(left.name, 'en', { numeric: true }),
-      )
-      .map((entry) => path.join(root, entry.name, 'blender.exe'));
-  } catch {
-    return [];
-  }
-}
-
-async function findModelingApplication(appId) {
-  const programFiles = process.env.ProgramFiles || 'C:\\Program Files';
-  if (appId === 'rhino') {
-    return firstExistingFile([
-      process.env.RHINO_EXE,
-      path.join(programFiles, 'Rhino 9', 'System', 'Rhino.exe'),
-      path.join(programFiles, 'Rhino 8', 'System', 'Rhino.exe'),
-      path.join(programFiles, 'Rhino 7', 'System', 'Rhino.exe'),
-      path.join(programFiles, 'Rhino 6', 'System', 'Rhino.exe'),
-    ]);
-  }
-  if (appId === 'blender') {
-    return firstExistingFile([
-      process.env.BLENDER_EXE,
-      ...(await findBlenderExecutables()),
-    ]);
-  }
-  throw new Error('Only Rhino and Blender can be launched');
-}
-
 async function launchModelingApplication(appId, modelFile, mcp = false) {
   const executable = await findModelingApplication(appId);
   if (!executable) {
     throw new Error(
       appId === 'rhino'
-        ? '未找到 Rhino，请在设置中配置 RHINO_EXE'
-        : '未找到 Blender，请在设置中配置 BLENDER_EXE',
+        ? '未找到 Rhino，请在 .env.local 中配置 RHINO_EXE'
+        : '未找到 Blender，请在 .env.local 中配置 BLENDER_EXE',
     );
   }
   const openedModel =
     modelFile ? (appId === 'rhino' ? resolveModelFile(modelFile) : resolveBlendFile(modelDirectory, modelFile)) : undefined;
+  const launch = modelingLaunchCommand(appId, executable, { modelFile: openedModel, mcp });
   await new Promise((resolve, reject) => {
-    const child = spawn(executable, mcp ? ['/nosplash', ...(openedModel ? [openedModel] : []), '/runscript=_mcpstart'] : openedModel ? [openedModel] : [], {
+    const child = spawn(launch.command, launch.args, {
       detached: true,
       stdio: 'ignore',
     });
     child.once('error', reject);
-    child.once('spawn', () => {
-      child.unref();
-      resolve();
-    });
+    if (launch.waitForExit) {
+      child.once('exit', code => code === 0 ? resolve() : reject(new Error(`启动 ${appId} 失败（退出码 ${code}）`)));
+    } else {
+      child.once('spawn', () => { child.unref(); resolve(); });
+    }
   });
   return { ok: true, appId, executable, openedModel };
 }
 
 async function prepareRhinoMcp(signal) {
   const ready = async () => (await getStatuses()).some((status) => status.id === 'rhino' && status.state === 'connected');
+  if (signal?.aborted) throw new Error('已停止等待 Rhino 启动');
   if (await ready()) return true;
   await launchModelingApplication('rhino', undefined, true);
   for (let attempt = 0; attempt < 90; attempt += 1) {
-    if (signal.aborted) throw new Error('已停止等待 Rhino 启动');
+    if (signal?.aborted) throw new Error('已停止等待 Rhino 启动');
     if (await ready()) return false;
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
@@ -175,8 +129,13 @@ async function callRhino(name, args, signal) {
 }
 
 async function activeRhinoPath(signal) {
-  const summary = await callRhino('get_document_summary', {}, signal);
-  return typeof summary?.meta_data?.path === 'string' ? summary.meta_data.path : '';
+  try {
+    const summary = await callRhino('get_document_summary', {}, signal);
+    return typeof summary?.meta_data?.path === 'string' ? summary.meta_data.path : '';
+  } catch (error) {
+    if (isRhinoDocumentUnavailable(error)) return '';
+    throw error;
+  }
 }
 
 const sameFile = (left, right) => Boolean(left && right && path.resolve(left).toLowerCase() === path.resolve(right).toLowerCase());
@@ -194,14 +153,14 @@ async function preserveActiveRhinoSession({ currentSession, currentModelFile, si
   if (mapped) {
     const file = resolveModelFile(mapped);
     rhinoSessions.set(key, mapped);
-    if (sameFile(activePath, file)) await runRhinoFileCommand('_-Save\n', signal);
+    if (sameFile(activePath, file)) await saveRhinoFile(file, () => runRhinoFileCommand('_-Save\n_Enter\n', signal), { signal });
     return mapped;
   }
   const adopted = await writeEmptyRhinoModel(modelDirectory, randomUUID());
   const adoptedPath = resolveModelFile(adopted.modelFile);
   // Reserve a validated unique name, then let Rhino create the real project.
   await unlink(adoptedPath);
-  await runRhinoFileCommand(`_-SaveAs\n${rhinoMacroPath(adoptedPath)}\n_Enter\n`, signal);
+  await saveRhinoFile(adoptedPath, () => runRhinoFileCommand(`_-SaveAs\n${rhinoMacroPath(adoptedPath)}\n_Enter\n`, signal), { signal });
   rhinoSessions.set(key, adopted.modelFile);
   return adopted.modelFile;
 }
@@ -209,8 +168,10 @@ async function preserveActiveRhinoSession({ currentSession, currentModelFile, si
 async function openRhinoProject(modelFile, signal) {
   const file = resolveModelFile(modelFile);
   if (sameFile(await activeRhinoPath(signal), file)) return;
-  await runRhinoFileCommand(`_-Open\n${rhinoMacroPath(file)}\n`, signal);
-  if (!sameFile(await activeRhinoPath(signal), file)) throw new Error(`Rhino 未激活会话文件 ${modelFile}`);
+  // On Mac, _Open does not reliably activate an already-open document window.
+  if (process.platform === 'darwin') await launchModelingApplication('rhino', modelFile);
+  else await runRhinoFileCommand(`_-Open\n${rhinoMacroPath(file)}\n`, signal);
+  await waitForRhinoDocument(async () => sameFile(await activeRhinoPath(signal), file), { signal });
 }
 
 async function ensureManagedRhinoSession({ rhinoSession, rhinoModelFile, currentRhinoSession, currentRhinoModelFile, signal, createIfMissing = false }) {
@@ -250,7 +211,7 @@ async function saveManagedRhinoSession({ rhinoSession, rhinoModelFile, signal })
   if (!modelFile) return;
   const file = resolveModelFile(modelFile);
   if (!sameFile(await activeRhinoPath(signal), file)) throw new Error('Rhino 活动文档已改变，拒绝保存到当前会话文件');
-  await runRhinoFileCommand('_-Save\n', signal);
+  await saveRhinoFile(file, () => runRhinoFileCommand('_-Save\n_Enter\n', signal), { signal });
 }
 
 const blenderSessions = new Map();
@@ -285,10 +246,6 @@ async function ensureManagedBlenderSession({ jobId, signal, blenderSession, blen
 }
 
 if (smokeTest) {
-  app.setPath(
-    'userData',
-    path.join(os.tmpdir(), `modeling-console-smoke-${process.pid}`),
-  );
   app.commandLine.appendSwitch('disable-gpu');
   app.commandLine.appendSwitch('disable-software-rasterizer');
   app.commandLine.appendSwitch('in-process-gpu');
@@ -414,6 +371,8 @@ ipcMain.on('window:close', (event) => senderWindow(event)?.close());
 let mainWindow;
 
 function moveForeignWindow(pid, bounds) {
+  // macOS manages application windows natively; do not invoke PowerShell or require Accessibility access.
+  if (process.platform !== 'win32') return Promise.resolve(false);
   const script = [
     'Add-Type -Namespace Adify -Name Win32 -MemberDefinition',
     '\'[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int cmd);',
@@ -453,10 +412,12 @@ function createWindow() {
     minHeight: 680,
     backgroundColor: '#070a0d',
     title: 'Adify',
-    icon: path.join(currentDir, 'adify.ico'),
+    icon: path.join(currentDir, process.platform === 'darwin' ? 'adify.png' : 'adify.ico'),
     frame: true,
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#202020', symbolColor: '#ededed', height: 28 },
+    ...(process.platform === 'darwin'
+      ? { trafficLightPosition: { x: 12, y: 7 } }
+      : { titleBarOverlay: { color: '#202020', symbolColor: '#ededed', height: 28 } }),
     autoHideMenuBar: true,
     show: false,
     webPreferences: {
@@ -485,10 +446,19 @@ function createWindow() {
   window.webContents.once('did-finish-load', async () => {
     if (!smokeTest) return;
     try {
+      let videoScreenshot = Promise.resolve();
+      window.webContents.on('console-message', event => {
+        if (event.message === 'ADIFY_VIDEO_PICKER_READY' && process.env.ELECTRON_SMOKE_VIDEO_SCREENSHOT) {
+          videoScreenshot = window.webContents.capturePage().then(picture => writeFile(process.env.ELECTRON_SMOKE_VIDEO_SCREENSHOT, picture.toPNG()));
+        }
+      });
       const result = await window.webContents.executeJavaScript(`(async () => {
         const findButton = (label) => [...document.querySelectorAll('button')].find((button) => button.textContent?.trim() === label);
         const wait = (duration) => new Promise((resolve) => setTimeout(resolve, duration));
         await wait(300);
+        const titlebar = document.querySelector('.adify-titlebar');
+        const platformReady = document.documentElement.dataset.platform === window.modelingDesktop.platform;
+        const nativeControlsReady = window.modelingDesktop.platform !== 'darwin' || Number.parseFloat(getComputedStyle(titlebar).paddingLeft) >= 80;
         const targetsReady = ['选择 Rhino', '选择 Blender', '选择 AutoCAD', '选择 SolidWorks'].every((label) => document.querySelector('[aria-label="' + label + '"]'));
       const promptReady = Boolean(document.querySelector('textarea[placeholder="描述你希望的……"]'));
         const viewModesReady = ['左视图', '顶视图', '正视图'].every((label) => [...document.querySelectorAll('button[aria-label^="切换到视角"]')].some((button) => button.textContent?.includes(label)));
@@ -527,6 +497,7 @@ function createWindow() {
         let continueEditingReady = false;
         let conversationResumeReady = false;
         let visualReferenceReady = false;
+        let videoReferenceReady = false;
         const layoutSignature = () => [...document.querySelectorAll('main > div > section, main > div > aside')]
           .map(element => {
             const rect = element.getBoundingClientRect();
@@ -613,6 +584,57 @@ function createWindow() {
           }
           visualReferenceReady = referenceButtonReady && document.body.textContent.includes('smoke-reference.png');
         }
+        // Exercise real browser decoding, selection, manual timestamps and cancellation.
+        if (referenceInput) {
+          const canvas = document.createElement('canvas'); canvas.width = 160; canvas.height = 120;
+          const ctx = canvas.getContext('2d');
+          const stream = canvas.captureStream(0);
+          const recorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp8' });
+          const chunks = [];
+          recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+          const stopped = new Promise(resolve => { recorder.onstop = resolve; });
+          recorder.start();
+          for (let i = 0; i < 20; i++) {
+            ctx.fillStyle = 'hsl(' + i * 18 + ', 65%, 55%)'; ctx.fillRect(0, 0, 160, 120);
+            ctx.fillStyle = '#202020';
+            for (let x = 0; x < 5; x++) ctx.fillRect((i * 7 + x * 29) % 150, 10 + x * 17, 10, 25);
+            stream.getVideoTracks()[0].requestFrame();
+            await wait(80);
+          }
+          recorder.stop(); await stopped; stream.getTracks().forEach(track => track.stop());
+          const file = new File(chunks, 'smoke-video.webm', { type: 'video/webm' });
+          const chooseFile = () => {
+            const transfer = new DataTransfer(); transfer.items.add(file);
+            referenceInput.files = transfer.files; referenceInput.dispatchEvent(new Event('change', { bubbles: true }));
+          };
+          chooseFile();
+          for (let i = 0; i < 200 && !document.querySelector('[aria-label="Candidate frames"]'); i++) await wait(50);
+          const picker = document.querySelector('dialog[open]');
+          const frames = [...document.querySelectorAll('[aria-label="Candidate frames"] button')];
+          const initiallySelected = frames.filter(button => button.getAttribute('aria-pressed') === 'true').length;
+          const timeInput = document.querySelector('[aria-label="Frame time (seconds)"]');
+          if (timeInput) {
+            timeInput.value = '0.37'; timeInput._valueTracker?.setValue(''); timeInput.dispatchEvent(new Event('input', { bubbles: true }));
+            await wait(200);
+            findButton('Add current frame')?.click();
+            await wait(250);
+          }
+          const manualReady = [...document.querySelectorAll('[aria-label="Candidate frames"] button')].some(button => button.getAttribute('aria-label') === 'Frame 0.37s' && button.getAttribute('aria-pressed') === 'true');
+          const noOverflow = picker && picker.scrollWidth <= picker.clientWidth + 2;
+          console.log('ADIFY_VIDEO_PICKER_READY');
+          await wait(500);
+          const add = [...(picker?.querySelectorAll('button') || [])].find(button => /^Add [0-9]+ reference frames$/.test(button.textContent.trim()));
+          add?.click();
+          for (let i = 0; i < 200 && document.querySelector('dialog[open]'); i++) await wait(50);
+          const imported = [...document.querySelectorAll('select[aria-label="Reference purpose smoke-video.webm"]')];
+          videoReferenceReady = frames.length > 12 && initiallySelected >= 8 && initiallySelected <= 12 && manualReady && noOverflow && imported.length > initiallySelected && imported.length <= 15;
+          chooseFile();
+          for (let i = 0; i < 40 && !document.querySelector('dialog[open]'); i++) await wait(25);
+          document.querySelector('dialog[open] button')?.click();
+          await wait(200);
+          videoReferenceReady = videoReferenceReady && !document.querySelector('dialog[open]') && document.querySelectorAll('select[aria-label="Reference purpose smoke-video.webm"]').length === imported.length;
+          console.log('VIDEO_REFERENCE_CHECK=' + JSON.stringify({ candidates: frames.length, initiallySelected, manualReady, noOverflow, imported: imported.length, videoReferenceReady }));
+        }
         const promptInput = document.querySelector('textarea');
         if (promptInput) {
           promptInput.value = 'Smoke pipeline request';
@@ -636,6 +658,8 @@ function createWindow() {
           desktopApi: typeof window.modelingDesktop?.getStatus === 'function',
           windowControls: typeof window.modelingDesktop?.minimizeWindow === 'function',
           rootReady: Boolean(document.querySelector('#root > *')),
+          platformReady,
+          nativeControlsReady,
           targetsReady,
           promptReady,
           viewModesReady,
@@ -658,6 +682,7 @@ function createWindow() {
           continueEditingReady,
           conversationResumeReady,
           visualReferenceReady,
+          videoReferenceReady,
           sessionModelsReady,
           fixedLayoutReady,
           sessionLimitReady,
@@ -666,6 +691,7 @@ function createWindow() {
         };
       })()`);
       console.log(`ELECTRON_SMOKE_RESULT=${JSON.stringify(result)}`);
+      await videoScreenshot;
       app.exit(Object.values(result).every(Boolean) ? 0 : 1);
     } catch (error) {
       console.error(error);
@@ -688,9 +714,16 @@ function createWindow() {
       path.join(projectRoot, 'dist-electron', 'renderer', 'index.html'),
     );
   }
+  return window;
 }
 
 void app.whenReady().then(() => {
+  if (process.platform === 'darwin') {
+    app.dock.setIcon(path.join(currentDir, 'adify.png'));
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      { role: 'appMenu', label: 'Adify' }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
+    ]));
+  }
   mainWindow = createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) mainWindow = createWindow();
