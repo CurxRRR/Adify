@@ -35,6 +35,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import { SpatialDiagram } from '@/components/spatial-diagram';
+import type { SpatialPlan, SpatialState } from '@/lib/spatial-plan';
 import { assertJobCompleted } from '@/lib/job-result';
 import { RhinoLiveView, useRhinoLive } from '@/components/rhino-live-view';
 import { useBlenderLive } from '@/components/blender-live-view';
@@ -88,6 +90,8 @@ type LogEntry = {
   text: string;
 };
 type ModelingJobInput = {
+  spatialDiagram?: boolean;
+  previousSpatialPlan?: SpatialPlan;
   requestId?: string;
   prompt: string;
   targets: string[];
@@ -148,6 +152,9 @@ export default function Home() {
   const [jobId, setJobId] = useState('尚未提交');
   const [commandInput, setCommandInput] = useState<ModelingJobInput | null>(null);
   const [generatedCode, setGeneratedCode] = useState('');
+  const spatialPlans = useRef<Record<string, SpatialPlan | undefined>>({});
+  const [spatialEnabled, setSpatialEnabled] = useState(true);
+  const [spatialStates, setSpatialStates] = useState<Record<string, SpatialState | undefined>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [conversations, setConversations] = useState<Record<string, { role: 'user' | 'assistant'; text: string }[]>>({});
   const [sessions, setSessions] = useState<ChatSession[]>(() => appCatalog.map((app) => ({ id: app.id, software: app.id, title: '' })));
@@ -370,13 +377,15 @@ export default function Home() {
 
   const createJob = useCallback(
     async (input: ModelingJobInput, progressCompletion?: Promise<DesktopJob>) => {
+      input = { ...input, spatialDiagram: spatialEnabled, previousSpatialPlan: spatialEnabled ? spatialPlans.current[activeSessionId] : undefined };
+      setSpatialStates(current => ({ ...current, [activeSessionId]: spatialEnabled ? { status: 'planning' } : undefined }));
       setCommandInput({
         ...input,
         targets: [...input.targets],
         references: input.references?.map((reference) => ({ ...reference, imageUrl: '[visual reference omitted]' })),
       });
       setGeneratedCode('');
-      type ModelingResult = { id?: string; status?: string; error?: string; code?: string; message?: string; modelFile?: string; objectCount?: number; layerCount?: number; executedCount?: number };
+      type ModelingResult = { spatial?: SpatialState; id?: string; status?: string; error?: string; code?: string; message?: string; modelFile?: string; objectCount?: number; layerCount?: number; executedCount?: number };
       const responseController = new AbortController();
       const submitRequest = async (): Promise<ModelingResult> => {
       if (window.modelingDesktop) {
@@ -403,8 +412,13 @@ export default function Home() {
       };
       const submitted = submitRequest();
       const result = await (progressCompletion ? Promise.race([submitted, progressCompletion]) : submitted)
-        .finally(() => responseController.abort());
+        .catch(error => {
+          setSpatialStates(current => ({ ...current, [activeSessionId]: current[activeSessionId]?.status === 'planning' ? { status: 'error', message: error instanceof Error ? error.message : '几何关系生成失败' } : current[activeSessionId] }));
+          throw error;
+        }).finally(() => responseController.abort());
       setJobId(result.id || '未知任务');
+      if (result.spatial?.status === 'ready' || result.spatial?.status === 'not-applicable') spatialPlans.current[activeSessionId] = result.spatial.plan;
+      if (result.spatial) setSpatialStates(current => ({ ...current, [activeSessionId]: result.spatial }));
       if (result.status === 'error' || result.status === 'cancelled') throw new Error(result.message || '建模任务已停止');
       assertJobCompleted(result);
       setGeneratedCode(result.code || '');
@@ -434,7 +448,7 @@ export default function Home() {
       );
       return result;
     },
-    [addLog, language, activeSessionId],
+    [addLog, language, activeSessionId, spatialEnabled],
   );
 
   useEffect(() => {
@@ -869,6 +883,8 @@ export default function Home() {
         const job = jobs.find((item) => item.requestId === requestId);
         if (!job) return;
         setJobId(job.id);
+        if (job.spatial?.status === 'ready' || job.spatial?.status === 'not-applicable') spatialPlans.current[sessionId] = job.spatial.plan;
+        if (job.spatial) setSpatialStates(current => ({ ...current, [sessionId]: job.spatial }));
         if (['executed', 'planned', 'built', 'error', 'cancelled'].includes(job.status)) completeFromProgress(job);
         if (job.modelFile && previewFile !== job.modelFile && window.modelingDesktop) {
           try {
@@ -1053,7 +1069,8 @@ export default function Home() {
       </header>
 
       <div className={`grid h-[calc(100vh-1.75rem)] min-h-0 ${libraryCollapsed ? 'grid-cols-[minmax(0,1fr)_24px_316px]' : 'grid-cols-[minmax(0,1fr)_260px_316px]'}`}>
-        <section className="relative min-w-0 overflow-hidden border-r border-[var(--line)] bg-[var(--workspace)]">
+        <section className="relative flex min-h-0 min-w-0 flex-col overflow-hidden border-r border-[var(--line)] bg-[var(--workspace)]">
+          <div className="relative min-h-0 flex-1 overflow-hidden">
           <ModelPreview
             taskStatus={taskStatus}
             sessionBusy={sessionBusy || referenceBusy || videoQueue.length > 0}
@@ -1075,6 +1092,8 @@ export default function Home() {
             generatedCode={generatedCode}
             logs={logs}
           />
+          </div>
+          <SpatialDiagram key={activeSessionId} state={spatialStates[activeSessionId]} enabled={spatialEnabled} onEnabledChange={setSpatialEnabled} busy={running || sessionBusy} language={language} previewOnly={previewOnly} />
         </section>
 
           <ModelLibraryPanel

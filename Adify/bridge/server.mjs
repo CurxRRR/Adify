@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { planModel } from './planner.mjs';
+import { planSpatialLayout, validateSpatialPlan, spatialModelPrompt } from './spatial-plan.mjs';
 import { runRhinoAgent } from './rhino-agent.mjs';
 import { runBlenderAgent } from './blender-agent.mjs';
 import { hasBlenderSession } from './blender-session.mjs';
@@ -79,7 +80,7 @@ export async function createJob(input, options = {}) {
     reference.name, reference.kind, reference.intent, reference.timeSeconds,
     createHash('sha256').update(reference.imageUrl).digest('hex'),
   ]);
-  const fingerprint = JSON.stringify([input.prompt, input.targets, input.safeMode !== false, input.blenderSession, input.blenderModelFile, input.rhinoSession, input.rhinoModelFile, referenceDigest]);
+  const fingerprint = JSON.stringify([input.prompt, input.targets, input.safeMode !== false, input.blenderSession, input.blenderModelFile, input.rhinoSession, input.rhinoModelFile, input.spatialDiagram === true, input.previousSpatialPlan, referenceDigest]);
   const previous = submissions.get(requestId);
   if (previous) {
     if (previous.fingerprint !== fingerprint) throw new Error('同一任务请求编号不能用于不同指令');
@@ -95,10 +96,11 @@ export async function createJob(input, options = {}) {
   return entry.promise;
 }
 
-async function executeJob(input, { prepareRhino, saveRhino, prepareBlender, planner = planModel, rhinoAgent = runRhinoAgent, blenderAgent = runBlenderAgent } = {}) {
+async function executeJob(input, { prepareRhino, saveRhino, prepareBlender, planner = planModel, spatialPlanner = planSpatialLayout, rhinoAgent = runRhinoAgent, blenderAgent = runBlenderAgent } = {}) {
   const targets = Array.isArray(input?.targets) ? [...new Set(input.targets)] : [];
   const prompt = typeof input?.prompt === 'string' ? input.prompt.trim() : '';
   const references = validateModelingReferences(input?.references);
+  const previousSpatialPlan = input?.spatialDiagram === true && input.previousSpatialPlan ? validateSpatialPlan(input.previousSpatialPlan) : undefined;
   const allowedTargets = new Set(software.map((app) => app.id));
 
   if (!prompt || prompt.length > 8000) {
@@ -125,6 +127,7 @@ async function executeJob(input, { prepareRhino, saveRhino, prepareBlender, plan
     status: 'planning',
     createdAt: new Date().toISOString(),
     message: 'AI 正在生成建模方案和代码。',
+    spatial: input.spatialDiagram === true ? { status: 'planning' } : undefined,
     events: [],
   };
   jobs.push(job);
@@ -136,8 +139,22 @@ async function executeJob(input, { prepareRhino, saveRhino, prepareBlender, plan
   const checkStopped = () => { if (controller.signal.aborted) throw new Error('已停止；已有对象和文件保留。'); };
   try {
     const usesDefaultAgent = liveBlender ? blenderAgent === runBlenderAgent : liveRhino ? rhinoAgent === runRhinoAgent : planner === planModel;
-    const config = usesDefaultAgent ? readLlmConfig() : undefined;
+    const config = usesDefaultAgent || (input.spatialDiagram === true && spatialPlanner === planSpatialLayout) ? readLlmConfig() : undefined;
     if (config && !config.apiKey) throw new Error('请在 .env.local 中配置 LLM_API_KEY');
+    let modelingPrompt = prompt;
+    if (input.spatialDiagram === true) {
+      job.message = '正在生成房屋几何关系与功能分区约束…';
+      try {
+        const result = await spatialPlanner({ prompt, references, previousSpatialPlan }, { config, signal: controller.signal });
+        checkStopped();
+        const plan = result === null ? null : validateSpatialPlan(result);
+        job.spatial = plan ? { status: 'ready', plan } : { status: 'not-applicable', message: '本次任务不涉及建筑空间' };
+        if (plan) modelingPrompt = spatialModelPrompt(prompt, plan);
+      } catch (error) {
+        job.spatial = { status: 'error', message: controller.signal.aborted ? '几何关系生成已停止' : error instanceof Error ? error.message : '几何关系生成失败' };
+        throw error;
+      }
+    }
     if (liveBlender) {
       job.status = 'running';
       const emit = (event) => {
@@ -150,7 +167,7 @@ async function executeJob(input, { prepareRhino, saveRhino, prepareBlender, plan
       job.modelFile = session.modelFile;
       checkStopped();
       emit({ phase: 'ready', text: session.continued ? `已连接 ${session.modelFile}，继续编辑现有模型` : `已创建 ${session.modelFile}，开始同步模型` });
-      Object.assign(job, await blenderAgent({ prompt, targets, references, safeMode: session.continued ? false : job.safeMode, continueEditing: session.continued === true }, { config, connect: session.connect, signal: controller.signal, emit }));
+      Object.assign(job, await blenderAgent({ prompt: modelingPrompt, targets, references, safeMode: session.continued ? false : job.safeMode, continueEditing: session.continued === true }, { config, connect: session.connect, signal: controller.signal, emit }));
       checkStopped();
       emit({ phase: 'complete', text: job.message });
       return job;
@@ -166,19 +183,20 @@ async function executeJob(input, { prepareRhino, saveRhino, prepareBlender, plan
       const session = prepareRhino ? await prepareRhino({ signal: controller.signal, rhinoSession: input.rhinoSession, rhinoModelFile: input.rhinoModelFile }) : undefined;
       if (session?.modelFile) job.modelFile = session.modelFile;
       checkStopped();
-      Object.assign(job, await rhinoAgent({ prompt, targets, references, safeMode: job.safeMode }, { config, signal: controller.signal, emit }));
+      Object.assign(job, await rhinoAgent({ prompt: modelingPrompt, targets, references, safeMode: job.safeMode }, { config, signal: controller.signal, emit }));
       checkStopped();
       if (saveRhino && job.modelFile) await saveRhino({ signal: controller.signal, rhinoSession: input.rhinoSession, rhinoModelFile: job.modelFile });
       checkStopped();
       emit({ phase: 'complete', text: job.message });
       return job;
     }
-    Object.assign(job, await planner({ prompt, targets, references }, { config, signal: controller.signal }));
+    Object.assign(job, await planner({ prompt: modelingPrompt, targets, references }, { config, signal: controller.signal }));
     checkStopped();
     job.status = 'planned';
     job.message = 'AI 建模代码已生成，尚未向软件执行。';
   } catch (error) {
     job.status = controller.signal.aborted ? 'cancelled' : 'error';
+    if (job.spatial?.status === 'planning') job.spatial = { status: 'error', message: error instanceof Error ? error.message : '几何关系生成失败' };
     job.message = error instanceof Error ? error.message : 'AI 建模方案生成失败';
     throw new Error(job.message);
   } finally {

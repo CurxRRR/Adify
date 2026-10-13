@@ -13,6 +13,8 @@ type DesktopModelingReference = {
 };
 
 type DesktopJobInput = {
+  spatialDiagram?: boolean;
+  previousSpatialPlan?: import('../lib/spatial-plan').SpatialPlan;
   requestId?: string;
   prompt: string;
   targets: string[];
@@ -25,6 +27,7 @@ type DesktopJobInput = {
 };
 
 type DesktopJob = {
+  spatial?: import('../lib/spatial-plan').SpatialState;
   id: string;
   requestId?: string;
   finishedAt?: string;
