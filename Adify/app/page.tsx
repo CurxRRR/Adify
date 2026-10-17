@@ -42,6 +42,8 @@ import { RhinoLiveView, useRhinoLive } from '@/components/rhino-live-view';
 import { useBlenderLive } from '@/components/blender-live-view';
 import { fitModelCamera } from '@/lib/model-framing';
 import { VideoReferencePicker } from '@/components/video-reference-picker';
+import { GestureControlWindow } from '@/components/gesture-control-window';
+import { bindGestureControls } from '@/lib/gesture-control';
 import { imageReference, MAX_MODELING_REFERENCES, MAX_REFERENCE_TOTAL_BYTES, referenceBytes, type ModelingReference } from '@/lib/reference-media';
 
 const appCatalog = [
@@ -121,6 +123,7 @@ export default function Home() {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [language, setLanguage] = useState<Language>('zh');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [gestureOpen, setGestureOpen] = useState(false);
   const [confirmRequest, setConfirmRequest] = useState<{
     title: string;
     message: string;
@@ -992,6 +995,9 @@ export default function Home() {
 
   const workspaceActions = (
     <div className="relative flex items-center gap-2">
+          <button type="button" onClick={() => setGestureOpen(value => !value)} aria-expanded={gestureOpen} className="flex h-7 items-center rounded-md border border-[var(--line)] bg-[var(--raised)] px-2 text-[11px]">
+            {language === 'zh' ? '手势控制' : 'Gesture control'}
+          </button>
           <span className="flex items-center gap-1 text-[10px] text-[var(--muted-text)]">
             <span
               className={`size-1.5 rounded-full ${bridgeOnline ? 'bg-[var(--primary)]' : 'bg-[var(--danger)]'}`}
@@ -1061,6 +1067,7 @@ export default function Home() {
     <main
       className={`theme-${theme} h-screen overflow-hidden bg-[var(--app-bg)] text-[var(--text)] transition-colors duration-300`}
     >
+      {gestureOpen && <GestureControlWindow language={language} onClose={() => setGestureOpen(false)} />}
       <header className="adify-titlebar flex h-7 items-stretch justify-end border-b border-[var(--line)] bg-[var(--titlebar)] pl-0 pr-36 text-[var(--text)]">
         <div className="grid h-full w-7 shrink-0 place-items-center bg-[#cef20d]">
           {/* oxlint-disable-next-line next/no-img-element -- Local SVG in the Electron renderer needs no image server. */}
@@ -1746,6 +1753,7 @@ function RhinoModelCanvas({
     const controls = interactive
       ? new OrbitControls(camera, renderer.domElement)
       : null;
+    const unbindGestures = controls ? bindGestureControls(camera, controls) : undefined;
     const localMaterials: THREE.Material[] = [];
     const localGeometries: THREE.BufferGeometry[] = [];
     let silhouetteMaterial: THREE.ShaderMaterial | null = null;
@@ -1960,6 +1968,7 @@ function RhinoModelCanvas({
       cancelled = true;
       if (frame) window.cancelAnimationFrame(frame);
       observer.disconnect();
+      unbindGestures?.();
       controls?.dispose();
       localMaterials.forEach((material) => material.dispose());
       localGeometries.forEach((geometry) => geometry.dispose());

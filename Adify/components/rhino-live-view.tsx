@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { fitModelCamera } from '@/lib/model-framing';
+import { bindGestureControls } from '@/lib/gesture-control';
 
 type RhinoObject = {
   id: string; revision: string; name: string; kind: 'mesh' | 'curve' | 'point';
@@ -76,6 +77,7 @@ export function RhinoLiveView({ snapshot, theme, cameraView, interactive = true,
     camera.position.set(15, 12, 15);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enabled = interactive;
+    const unbindGestures = interactive ? bindGestureControls(camera, controls) : undefined;
     controls.enableDamping = true;
     const objects = new Map<string, { revision: string; object: RenderObject }>();
     let documentId = '';
@@ -156,6 +158,7 @@ export function RhinoLiveView({ snapshot, theme, cameraView, interactive = true,
     renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
     return () => {
       engine.current = null; observer.disconnect(); renderer.setAnimationLoop(null);
+      unbindGestures?.();
       objects.forEach(entry => disposeObject(entry.object)); controls.dispose(); renderer.dispose(); renderer.domElement.remove();
     };
   }, [interactive, source, theme]);

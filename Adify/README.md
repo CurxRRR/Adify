@@ -1,5 +1,7 @@
 # Adify
 
+摄像头手势窗口：从工作台“手势控制”开启，可旋转、缩放模型预览。[使用与安装说明](GESTURES.md)。
+
 sarva-bhava 工作区中的本地 AI 建模桌面应用。使用 Electron、React、TypeScript 和 Three.js，通过本机桥接驱动 Rhino 与 Blender，管理模型资产并同步几何预览。桌面渲染端使用 Vite；浏览器入口使用 Vinext。
 
 ## 当前能力与边界
