@@ -40,7 +40,9 @@ void test('Mac supports explicit .app paths, nested Blender installs, and PATH e
   const nested = await executable(path.join(root, 'Blender 5.2', 'Blender.app', 'Contents', 'MacOS', 'blender'));
   assert.equal(await findModelingApplication('blender', { ...options, environment: {}, applicationDirectories: [root] }), nested);
   const onPath = await executable(path.join(root, 'bin', 'blender'));
-  assert.equal(await findModelingApplication('blender', { ...options, environment: { PATH: path.dirname(onPath) } }), onPath);
+  // A Windows drive colon is not a valid entry in the simulated POSIX PATH.
+  const searchDirectory = process.platform === 'win32' ? path.relative(process.cwd(), path.dirname(onPath)) : path.dirname(onPath);
+  assert.equal(path.resolve(await findModelingApplication('blender', { ...options, environment: { PATH: searchDirectory } })), onPath);
 });
 
 void test('Windows Blender discovery reads installation folders and picks the newest version', async t => {

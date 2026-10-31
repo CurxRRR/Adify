@@ -168,7 +168,7 @@ function createdGhIds(name, payload) {
 }
 
 function mutationObjectIds(target, name, args) {
-  if (name === 'modify_object') return [args.id, ...(target === 'Blender' && args.modifier?.targetId ? [args.modifier.targetId] : [])];
+  if (name === 'modify_object') return [args.id, ...(target === 'Blender' && args.modifier?.targetId ? [args.modifier.targetId] : []), ...(target === 'BRep' && args.toolId ? [args.toolId] : [])];
   if (target !== 'Blender') return [];
   if (name === 'bind_to_armature') return [args.armatureId, ...(Array.isArray(args.meshIds) ? args.meshIds : [])];
   if (name === 'set_keyframes') return [args.targetId];
@@ -257,11 +257,11 @@ export async function runModelingAgent(input, { config, request, connect, emit, 
   try {
     const available = mcp.tools.filter((tool) => allowedTools.has(tool.name));
     const availableNames = new Set(available.map((tool) => tool.name));
-    for (const name of ['create_object', 'get_document_summary', ...(target === 'Blender' ? ['save_document'] : [])]) {
+    for (const name of ['create_object', 'get_document_summary', ...(target === 'Blender' || target === 'BRep' ? ['save_document'] : [])]) {
       if (!availableNames.has(name)) throw new Error(`${target}MCP 未提供 ${name} 工具`);
     }
     const scene = await call('get_document_summary', {});
-    if (mcpFailure(scene)) throw new Error(target === 'Rhino' ? 'Rhino 插件未就绪，请在 Rhino 命令行执行 mcpstart 后重试。' : 'Blender 任务场景未就绪，请检查 Blender 窗口。');
+    if (mcpFailure(scene)) throw new Error(target === 'Rhino' ? 'Rhino 插件未就绪，请在 Rhino 命令行执行 mcpstart 后重试。' : target === 'BRep' ? 'BRep 工程未就绪，请检查运行时与工程文件。' : 'Blender 任务场景未就绪，请检查 Blender 窗口。');
     let grasshopperScene;
     if (target === 'Rhino' && availableNames.has('gh_get_document_info')) {
       grasshopperScene = await call('gh_get_document_info', {});
@@ -335,11 +335,11 @@ export async function runModelingAgent(input, { config, request, connect, emit, 
           continue;
         }
         let saved;
-        if (target === 'Blender') {
+        if (target === 'Blender' || target === 'BRep') {
           const verification = await call('save_document', {});
           if (mcpFailure(verification)) throw new Error('对象已创建，但最终场景校验失败。');
           saved = toolPayload(verification);
-          if (saved?.saved !== true || !Number.isInteger(saved.object_count) || saved.object_count < 1) throw new Error('Blender document was not saved or contains no objects');
+          if (saved?.saved !== true || !Number.isInteger(saved.object_count) || saved.object_count < 1) throw new Error(`${target} document was not saved or contains no objects`);
         } else {
           if (rhinoTouched || !grasshopperTouched) {
             const verification = await call('get_document_summary', {});
@@ -350,7 +350,7 @@ export async function runModelingAgent(input, { config, request, connect, emit, 
             if (mcpFailure(verification) || toolPayload(verification)?.has_document !== true) throw new Error('Grasshopper 操作已执行，但最终文档校验失败。');
           }
         }
-        return { status: 'executed', ...(target === 'Blender' ? { objectCount: saved.object_count } : {}), executedCount, objectIds: [...ownedIds], model: result.model || config.model, message: narrative || `${target}MCP 已完成 ${executedCount} 次建模操作。` };
+        return { status: 'executed', ...(saved ? { objectCount: saved.object_count } : {}), executedCount, objectIds: [...ownedIds], model: result.model || config.model, message: narrative || `${target} 已完成 ${executedCount} 次建模操作。` };
       }
       const prepared = calls.map((action) => {
         try {

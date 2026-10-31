@@ -9,9 +9,9 @@ const palette = {
   service: ['#dfb579', '服务', 'Service'], circulation: ['#93aec8', '交通', 'Circulation'], outdoor: ['#a7c77e', '室外', 'Outdoor'],
 } as const;
 
-export function SpatialDiagram({ state, enabled, onEnabledChange, busy, language, previewOnly }: {
+export function SpatialDiagram({ state, enabled, onEnabledChange, busy, language, previewOnly, embedded = false }: {
   state?: SpatialState; enabled: boolean; onEnabledChange: (value: boolean) => void;
-  busy: boolean; language: 'zh' | 'en'; previewOnly: boolean;
+  busy: boolean; language: 'zh' | 'en'; previewOnly: boolean; embedded?: boolean;
 }) {
   const zh = language === 'zh';
   const [collapsed, setCollapsed] = useState(false);
@@ -34,20 +34,20 @@ export function SpatialDiagram({ state, enabled, onEnabledChange, busy, language
     : state?.status === 'not-applicable' ? (zh ? '本次任务不涉及建筑空间' : 'This task does not involve architectural spaces')
     : zh ? '生成房屋时同步展示轮廓、功能分区与空间关系' : 'Generate a house to see its footprint, functions and relationships';
 
-  return <section aria-label={zh ? '几何关系窗口' : 'Spatial relationships'} className="shrink-0 border-t border-[var(--line)] bg-[var(--panel)]">
+  return <section aria-label={zh ? '几何关系窗口' : 'Spatial relationships'} data-spatial-presentation={embedded ? 'card' : 'panel'} className={embedded ? 'spatial-card-content' : 'shrink-0 border-t border-[var(--line)] bg-[var(--panel)]'}>
     <div className="flex h-10 items-center justify-between gap-2 px-3 text-[11px]">
-      <button type="button" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)} className="flex items-center gap-2">
+      {embedded ? <span className="flex min-w-0 items-center gap-2 text-[var(--muted-text)]">{state?.status === 'planning' && !previewOnly ? <LoaderCircle className="size-3 animate-spin" /> : <LayoutTemplate className="size-3.5 text-[var(--signal)]" />}{zh ? '空间约束' : 'Spatial constraints'}</span> : <button type="button" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)} className="flex items-center gap-2">
         <LayoutTemplate className="size-3.5 text-[var(--signal)]" />
         <span>{zh ? '几何关系 · 功能块' : 'Geometry · Functions'}</span>
         {state?.status === 'planning' && !previewOnly ? <LoaderCircle className="size-3 animate-spin" /> : null}
         {collapsed ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
-      </button>
+      </button>}
       <label className="flex items-center gap-1.5 text-[var(--muted-text)]">
-        <input type="checkbox" checked={enabled} disabled={busy} onChange={e => onEnabledChange(e.target.checked)} className="accent-[#b8cd71]" />
+        <input type="checkbox" checked={enabled} disabled={busy || previewOnly} onChange={e => onEnabledChange(e.target.checked)} className="accent-[#b8cd71]" />
         {zh ? '生成时约束' : 'Constrain generation'}
       </label>
     </div>
-    {!collapsed ? <div className={`${plan ? 'h-[min(340px,42vh)]' : 'h-28'} overflow-auto border-t border-[var(--line)]`}>
+    {embedded || !collapsed ? <div data-canvas-scroll className={`${embedded ? 'min-h-0 flex-1' : plan ? 'h-[min(340px,42vh)]' : 'h-28'} overflow-auto border-t border-[var(--line)]`}>
       {!plan || !floor ? <output className="flex h-full min-h-24 items-center justify-center px-6 text-center text-xs text-[var(--muted-text)]">{message}</output> : <>
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-3 text-[11px]">
           <span>{plan.title}</span>

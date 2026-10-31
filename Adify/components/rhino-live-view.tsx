@@ -8,7 +8,7 @@ import { bindGestureControls } from '@/lib/gesture-control';
 
 type RhinoObject = {
   id: string; revision: string; name: string; kind: 'mesh' | 'curve' | 'point';
-  positions: number[]; indices: number[]; color: [number, number, number];
+  positions: number[]; indices: number[]; color: [number, number, number]; normals?: number[];
 };
 export type RhinoSnapshot = {
   documentId: string; name: string; units: string; revision: string;
@@ -47,10 +47,10 @@ export function useRhinoLive(enabled: boolean, continuous = true) {
   return { snapshot, status };
 }
 
-type Props = { snapshot?: RhinoSnapshot; theme: string; cameraView: string; interactive?: boolean; source?: 'rhino' | 'blender' };
+type Props = { snapshot?: RhinoSnapshot; theme: string; cameraView: string; interactive?: boolean; source?: 'rhino' | 'blender' | 'brep'; language?: 'zh' | 'en' };
 type RenderObject = THREE.Mesh | THREE.Line | THREE.LineSegments | THREE.Points;
 
-export function RhinoLiveView({ snapshot, theme, cameraView, interactive = true, source = 'rhino' }: Props) {
+export function RhinoLiveView({ snapshot, theme, cameraView, interactive = true, source = 'rhino', language = 'zh' }: Props) {
   const mount = useRef<HTMLDivElement>(null);
   const engine = useRef<{ update: (data?: RhinoSnapshot) => void; view: (direction: string) => void; fit: () => void } | null>(null);
   useEffect(() => {
@@ -77,6 +77,8 @@ export function RhinoLiveView({ snapshot, theme, cameraView, interactive = true,
     camera.position.set(15, 12, 15);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enabled = interactive;
+    controls.enablePan = true;
+    controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
     const unbindGestures = interactive ? bindGestureControls(camera, controls) : undefined;
     controls.enableDamping = true;
     const objects = new Map<string, { revision: string; object: RenderObject }>();
@@ -122,7 +124,7 @@ export function RhinoLiveView({ snapshot, theme, cameraView, interactive = true,
         if (objects.get(item.id)?.revision === item.revision) continue;
         const previous = objects.get(item.id);
         if (previous) disposeObject(previous.object);
-        const geometry = new THREE.BufferGeometry();
+        let geometry = new THREE.BufferGeometry();
         geometry.setAttribute('position', new THREE.Float32BufferAttribute(item.positions, 3));
         const color = source === 'blender'
           ? new THREE.Color(theme === 'dark' ? 0xd8dedb : 0x354b48)
@@ -136,7 +138,12 @@ export function RhinoLiveView({ snapshot, theme, cameraView, interactive = true,
             geometry.dispose();
             object = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color, toneMapped: false }));
           } else {
-            geometry.computeVertexNormals();
+            if (item.normals?.length === item.indices.length * 3) {
+              const indexed = geometry;
+              geometry = indexed.toNonIndexed();
+              indexed.dispose();
+              geometry.setAttribute('normal', new THREE.Float32BufferAttribute(item.normals, 3));
+            } else geometry.computeVertexNormals();
             object = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, side: THREE.DoubleSide, roughness: 0.8 }));
           }
         } else if (item.kind === 'curve') {
@@ -166,6 +173,6 @@ export function RhinoLiveView({ snapshot, theme, cameraView, interactive = true,
   useEffect(() => { engine.current?.update(snapshot); }, [snapshot, interactive, source, theme]);
   return <div className="relative size-full" data-live-source={source} data-display-mode={source === 'blender' ? 'wireframe' : 'shaded'} data-camera-view={cameraView} data-object-count={snapshot?.objects.length ?? 0} data-theme={theme}>
     <div ref={mount} className="size-full" />
-    {interactive && <button type="button" onClick={() => engine.current?.fit()} className="absolute right-4 bottom-20 z-20 border border-[var(--line)] bg-[var(--panel)] px-2 py-1 text-[10px] text-[var(--muted-text)]">适合窗口</button>}
+    {interactive && <button type="button" onClick={() => engine.current?.fit()} className="model-fit-view">{language === 'zh' ? '适合窗口' : 'Fit view'}</button>}
   </div>;
 }

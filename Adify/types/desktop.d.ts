@@ -12,7 +12,20 @@ type DesktopModelingReference = {
   timeSeconds?: number;
 };
 
+type DesignPresetOverrides = { units?: 'mm' | 'cm' | 'm'; detail?: 'blockout' | 'balanced' | 'detailed'; symmetry?: 'auto' | 'bilateral' | 'radial' | 'none' };
+
+type CanvasGenerationInput = {
+  requestId: string; kind: 'text' | 'image' | 'understand'; prompt: string;
+  references?: DesktopModelingReference[]; sourceText?: string;
+  designMode?: string; designPreset?: DesignPresetOverrides;
+};
+type CanvasGenerationResult = { kind: 'text' | 'image'; text?: string; imageUrl?: string; model: string };
+type CanvasCapabilities = Record<'text' | 'image' | 'vision' | 'video', { model: string; configured: boolean }>;
+
 type DesktopJobInput = {
+  designMode?: string;
+  designPreset?: DesignPresetOverrides;
+  brepModelFile?: string;
   spatialDiagram?: boolean;
   previousSpatialPlan?: import('../lib/spatial-plan').SpatialPlan;
   requestId?: string;
@@ -104,8 +117,12 @@ interface Window {
   modelingDesktop?: {
     platform: string;
     smokeTest: boolean;
+    getCanvasCapabilities: () => Promise<CanvasCapabilities>;
+    generateCanvas: (input: CanvasGenerationInput) => Promise<CanvasGenerationResult>;
+    cancelCanvas: (id: string) => Promise<{ cancelled: boolean }>;
     getRhinoSnapshot: (revision?: string) => Promise<import('../components/rhino-live-view').RhinoSnapshot | { unchanged: true; revision: string }>;
     getBlenderSnapshot: (file: string, revision?: string) => Promise<import('../components/rhino-live-view').RhinoSnapshot | { unchanged: true; revision: string }>;
+    getBrepSnapshot: (file: string, revision?: string) => Promise<import('../components/rhino-live-view').RhinoSnapshot | { unchanged: true; revision: string }>;
     getStatus: () => Promise<{
       bridge: string;
       mode: string;
@@ -118,7 +135,7 @@ interface Window {
     importModel: (targetModelId?: string) => Promise<{ cancelled: boolean; ok?: boolean; id?: string; file?: string; imported?: boolean }>;
     updateModel: (modelId: string, patch: DesktopModelPatch) => Promise<{ ok: boolean; id: string }>;
     loadBlenderModel: (blenderSession: string, modelFile: string) => Promise<{ ok: boolean; modelFile: string; pid: number; reused: boolean }>;
-    activateSessionProject: (input: { software: 'blender' | 'rhino'; sessionId: string; modelFile: string; currentSessionId?: string; currentModelFile?: string }) => Promise<{ ok: boolean; modelFile: string; previousModelFile?: string; reused?: boolean }>;
+    activateSessionProject: (input: { software: 'blender' | 'rhino' | 'brep'; sessionId: string; modelFile: string; currentSessionId?: string; currentModelFile?: string }) => Promise<{ ok: boolean; modelFile: string; previousModelFile?: string; reused?: boolean }>;
     readModel: (fileName: string) => Promise<ArrayBuffer>;
     deleteModel: (modelId: string) => Promise<{ ok: boolean; files?: string[] }>;
     launchApp: (

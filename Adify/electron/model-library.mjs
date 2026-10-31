@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { access, copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-const supportedExtensions = new Set(['.3dm', '.blend']);
+const supportedExtensions = new Set(['.3dm', '.blend', '.adbrep']);
 const catalogLocks = new Map();
 
 function withCatalogLock(directory, operation) {
@@ -30,6 +30,7 @@ function cleanList(value, maxItems = 24) {
 }
 
 function representationDefaults(fileName) {
+  if (path.extname(fileName).toLowerCase() === '.adbrep') return { format: 'adbrep', application: 'brep', formatLabel: 'BRep' };
   const blender = path.extname(fileName).toLowerCase() === '.blend';
   return {
     format: blender ? 'blend' : '3dm',
@@ -240,6 +241,7 @@ async function removeRepresentationFiles(directory, representation) {
   if (representation.file.toLowerCase().endsWith('.blend')) {
     await Promise.all(['.preview.json', '.ready.json'].map(suffix => rm(file + suffix, { force: true })));
   }
+  if (representation.file.toLowerCase().endsWith('.adbrep')) await rm(file + '.usda', { force: true });
 }
 
 export function deleteLibraryAsset(directory, modelId) {
@@ -280,7 +282,7 @@ export function deleteLibraryModel(directory, fileName) {
 export function importLibraryModel(directory, sourceFile, targetModelId) {
   return withCatalogLock(directory, async () => {
     if (typeof sourceFile !== 'string' || !sourceFile || !supportedExtensions.has(path.extname(sourceFile).toLowerCase())) {
-      throw new Error('请选择 3DM 或 Blender 模型文件');
+      throw new Error('请选择 3DM、Blender 或 Adify BRep 模型文件');
     }
     const source = path.resolve(sourceFile);
     await access(source, constants.R_OK);

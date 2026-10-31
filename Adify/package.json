@@ -17,6 +17,9 @@
     "dev": "vinext dev",
     "local": "node scripts/start-local.mjs",
     "bridge": "node bridge/server.mjs",
+    "brep:setup": "node scripts/setup-brep.mjs",
+    "brep:check": "node scripts/test-brep-live.mjs",
+    "canvas:check": "node scripts/canvas-smoke.mjs",
     "electron:dev": "node scripts/electron-dev.mjs",
     "electron:renderer": "vite build --config vite.electron.config.ts",
     "electron:smoke": "node scripts/electron-smoke.mjs",
@@ -27,7 +30,7 @@
     "start": "wrangler dev --config dist/server/wrangler.json",
     "lint": "oxlint",
     "format": "oxfmt",
-    "test": "node --test bridge/*.test.mjs electron/*.test.mjs scripts/job-result.test.mjs scripts/model-framing.test.mjs scripts/video-selection.test.mjs scripts/gesture-control.test.mjs",
+    "test": "node --test bridge/*.test.mjs electron/*.test.mjs scripts/job-result.test.mjs scripts/model-framing.test.mjs scripts/video-selection.test.mjs scripts/gesture-control.test.mjs scripts/workflow-canvas.test.mjs scripts/asset-manager.test.mjs",
     "electron:build:mac": "npm run electron:renderer && electron-builder --mac",
     "electron:build:win": "npm run electron:renderer && electron-builder --win nsis"
   },
@@ -82,6 +85,7 @@
     "appId": "local.thaumiel.modelingconsole",
     "productName": "Adify",
     "asar": true,
+    "asarUnpack": ["bridge/brep-runtime.py"],
     "directories": {
       "output": "release"
     },

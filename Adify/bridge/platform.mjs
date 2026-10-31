@@ -43,7 +43,7 @@ export async function findModelingApplication(appId, { platform = process.platfo
   const bundleExecutable = appId === 'blender' ? 'blender' : 'Rhinoceros';
   const normalize = value => {
     const expanded = value.startsWith('~/') ? path.join(home, value.slice(2)) : value;
-    return platform === 'darwin' && expanded.replace(/\/$/, '').endsWith('.app')
+    return platform === 'darwin' && expanded.replace(/[\\/]+$/, '').endsWith('.app')
       ? path.join(expanded, 'Contents', 'MacOS', bundleExecutable) : expanded;
   };
   const usable = async candidate => {

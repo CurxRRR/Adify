@@ -8,11 +8,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { desktopDirectories, findModelingApplication, modelingLaunchCommand } from '../bridge/platform.mjs';
 import { readLocalEnvironment } from '../bridge/llm-config.mjs';
+import { canvasCapabilities, canvasService } from '../bridge/canvas-ai.mjs';
 import { getRhinoSnapshot, closeRhinoSnapshot } from '../bridge/rhino-snapshot.mjs';
 import { connectRhinoMcp, mcpFailure, mcpText } from '../bridge/rhino-mcp.mjs';
 import { writeEmptyRhinoModel } from '../bridge/rhino-model.mjs';
 import { saveRhinoFile, waitForRhinoDocument, isRhinoDocumentUnavailable } from '../bridge/rhino-files.mjs';
 import { prepareBlenderSession, resumeBlenderSession, readBlenderPreview, resolveBlendFile } from '../bridge/blender-session.mjs';
+import { prepareBrepSession, readBrepPreview, resolveBrepFile } from '../bridge/brep-session.mjs';
 import { deleteLibraryAsset, importLibraryModel, listLibraryModels, updateLibraryModel } from './model-library.mjs';
 
 app.setName('Adify');
@@ -33,8 +35,12 @@ const modelDirectory = environment.MODELING_MODEL_DIRECTORY
   : directories.modelDirectory;
 const developmentUrl = process.env.ELECTRON_RENDERER_URL;
 const smokeTest = process.env.ELECTRON_SMOKE_TEST === '1';
+ipcMain.handle('canvas:capabilities', () => canvasCapabilities());
+ipcMain.handle('canvas:generate', (_event, input) => canvasService.generate(input));
+ipcMain.handle('canvas:cancel', (_event, id) => canvasService.cancel(id));
 ipcMain.handle('modeling:rhino-snapshot', (_event, revision) => getRhinoSnapshot(revision));
 ipcMain.handle('modeling:blender-snapshot', (_event, file, revision) => readBlenderPreview(modelDirectory, file, revision));
+ipcMain.handle('modeling:brep-snapshot', (_event, file, revision) => readBrepPreview(modelDirectory, file, revision));
 app.on('before-quit', () => { void closeRhinoSnapshot().catch(() => undefined); });
 
 async function listModels() {
@@ -270,7 +276,10 @@ ipcMain.handle('modeling:create-job', (_event, input) => {
     void createJob(input, {
       rhinoAgent: smokeAgent,
       blenderAgent: smokeAgent,
+      brepAgent: smokeAgent,
+      spatialPlanner: async () => null,
       prepareBlender: async () => ({ modelFile: 'smoke-output.blend', continued: false }),
+      prepareBrep: async () => ({ modelFile: 'smoke-output.adbrep', continued: false }),
     }).catch(() => undefined);
     return new Promise(() => {});
   }
@@ -278,6 +287,7 @@ ipcMain.handle('modeling:create-job', (_event, input) => {
   prepareRhino: (options) => ensureManagedRhinoSession({ ...options, createIfMissing: true }),
   saveRhino: saveManagedRhinoSession,
   prepareBlender: ensureManagedBlenderSession,
+  prepareBrep: options => prepareBrepSession({ ...options, directory: modelDirectory }),
   });
 });
 ipcMain.handle('modeling:cancel-job', (_event, id) => cancelJob(id));
@@ -291,7 +301,7 @@ ipcMain.handle('modeling:import-model', async (event, targetModelId) => {
   const options = {
     title: '导入模型到 Adify',
     properties: ['openFile'],
-    filters: [{ name: '3D 模型', extensions: ['blend', '3dm'] }, { name: 'Blender', extensions: ['blend'] }, { name: 'Rhino', extensions: ['3dm'] }],
+    filters: [{ name: '3D 模型', extensions: ['blend', '3dm', 'adbrep'] }, { name: 'Blender', extensions: ['blend'] }, { name: 'Rhino', extensions: ['3dm'] }, { name: 'Adify BRep', extensions: ['adbrep'] }],
   };
   const selection = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
   if (selection.canceled || selection.filePaths.length !== 1) return { cancelled: true };
@@ -312,7 +322,12 @@ ipcMain.handle('modeling:load-blender-model', async (_event, blenderSession, mod
 ipcMain.handle('modeling:activate-session-project', async (_event, input) => {
   const software = input?.software;
   const sessionId = validSessionKey(input?.sessionId);
-  if (!sessionId || !['blender', 'rhino'].includes(software) || typeof input.modelFile !== 'string') throw new Error('无效的会话工程文件');
+  if (!sessionId || !['blender', 'rhino', 'brep'].includes(software) || typeof input.modelFile !== 'string') throw new Error('无效的会话工程文件');
+  if (software === 'brep') {
+    await resolveBrepFile(modelDirectory, input.modelFile);
+    await readBrepPreview(modelDirectory, input.modelFile);
+    return { ok: true, modelFile: input.modelFile, reused: true };
+  }
   if (smokeTest) return { ok: true, modelFile: input.modelFile, reused: true };
   const controller = new AbortController();
   if (software === 'blender') {
@@ -459,22 +474,23 @@ function createWindow() {
         const titlebar = document.querySelector('.adify-titlebar');
         const platformReady = document.documentElement.dataset.platform === window.modelingDesktop.platform;
         const nativeControlsReady = window.modelingDesktop.platform !== 'darwin' || Number.parseFloat(getComputedStyle(titlebar).paddingLeft) >= 80;
-        const targetsReady = ['选择 Rhino', '选择 Blender', '选择 AutoCAD', '选择 SolidWorks'].every((label) => document.querySelector('[aria-label="' + label + '"]'));
+        const designMode = document.querySelector('select[aria-label="Design mode"]');
+        const targetsReady = ['Game Design', 'Industrial Design', 'Fashion Design', 'Character Design', 'Biological Design', 'Wearable Design'].every(label => [...(designMode?.options || [])].some(option => option.text === label)) && Boolean(document.querySelector('[data-active-method="blender"]')) && !document.querySelector('[aria-label="视窗软件连接角标"]');
       const promptReady = Boolean(document.querySelector('textarea[placeholder="描述你希望的……"]'));
-        const viewModesReady = ['左视图', '顶视图', '正视图'].every((label) => [...document.querySelectorAll('button[aria-label^="切换到视角"]')].some((button) => button.textContent?.includes(label)));
-        const blenderPreview = document.querySelectorAll('[data-live-source="blender"]').length === 4;
-        const cameraModelsReady = blenderPreview || document.querySelectorAll('.camera-model').length === 3;
-        const cameraFitReady = blenderPreview || document.querySelectorAll('[data-model-framing="fit-all"]').length === 3;
-        const cameraButtons = [...document.querySelectorAll('button[aria-label^="切换到视角"]')];
-        const cameraLabelsReady = ['壹', '贰', '叁'].every((label, index) => cameraButtons[index]?.textContent?.includes(label));
+        const cameraDirections = [...document.querySelectorAll('.model-view-direction select')];
+        const viewModesReady = ['top', 'front', 'left', 'right'].every(direction => cameraDirections.some(select => select.value === direction));
+        const blenderPreview = document.querySelectorAll('[data-live-source="blender"]').length === 5;
+        const cameraModelsReady = blenderPreview || document.querySelectorAll('.camera-model').length === 4;
+        const cameraFitReady = blenderPreview || document.querySelectorAll('[data-model-framing="fit-all"]').length === 4;
+        const cameraLabelsReady = ['壹', '贰', '叁', '肆'].every((label, index) => cameraDirections[index]?.parentElement.textContent?.includes(label));
         const indicatorReady = !Boolean(document.querySelector('[aria-label="任务阶段指示灯"]'));
         const modelRotationReady = blenderPreview || Boolean(document.querySelector('[data-interactive-model]'));
         const spatialTabsReady = Boolean(document.querySelector('[aria-label="模型列表"]')) && !findButton('02 构件') && !findButton('03 空间');
         const settingsButton = document.querySelector('[aria-label="打开设置"]');
         const darkThemeReady = Boolean(document.querySelector('main.theme-dark'));
-        cameraButtons[1]?.click();
+        if (cameraDirections[1]) { cameraDirections[1].value = 'bottom'; cameraDirections[1].dispatchEvent(new Event('change', { bubbles: true })); }
         await wait(40);
-        const cameraViewChanged = Boolean(document.querySelector('[data-camera-view="top"]'));
+        const cameraViewChanged = Boolean(document.querySelector('[data-view-cell="1"][data-view-direction="bottom"]')) && Boolean(document.querySelector('[data-model-orbit]'));
         settingsButton?.click();
         await wait(40);
         const settingsReady = Boolean(findButton('英文') && findButton('白色'));
@@ -512,14 +528,14 @@ function createWindow() {
           modelButton?.click();
           await wait(300);
           const preview = await window.modelingDesktop.getBlenderSnapshot(blend.file);
-          blenderReady = blenderReady && document.querySelectorAll('[data-live-source="blender"]').length === 4 && Number(document.querySelector('[data-live-source="blender"]').dataset.objectCount) === preview.objects.length;
+          blenderReady = blenderReady && document.querySelectorAll('[data-live-source="blender"]').length === 5 && Number(document.querySelector('[data-live-source="blender"]').dataset.objectCount) === preview.objects.length;
           singleClickReady = blenderReady && modelButton.getAttribute('aria-pressed') === 'true';
           previewOnlyReady = document.body.textContent.includes('Read-only Preview') && document.querySelector('textarea')?.disabled === true;
           findButton('Continue Editing')?.click();
           await wait(40);
           [...document.querySelectorAll('[role="alertdialog"] button')].find(button => button.textContent.trim() === 'Continue editing')?.click();
           await wait(200);
-          continueEditingReady = document.querySelector('textarea')?.disabled === false && document.querySelectorAll('[data-live-source="blender"]').length === 4;
+          continueEditingReady = document.querySelector('textarea')?.disabled === false && document.querySelectorAll('[data-live-source="blender"]').length === 5;
           [...document.querySelectorAll('[aria-label="Model library"] button')].find(button => button.textContent.includes(blend.file))?.click();
           await wait(100);
           findButton('Continue Editing')?.click();
@@ -542,7 +558,7 @@ function createWindow() {
             sessionSelect.value = originalSession;
             sessionSelect.dispatchEvent(new Event('change', { bubbles: true }));
             await wait(200);
-            sessionModelsReady = sessionModelsReady && document.querySelectorAll('[data-live-source="blender"]').length === 4;
+            sessionModelsReady = sessionModelsReady && document.querySelectorAll('[data-live-source="blender"]').length === 5;
           } else {
             sessionModelsReady = false;
           }

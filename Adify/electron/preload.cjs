@@ -6,9 +6,13 @@ contextBridge.exposeInMainWorld(
   Object.freeze({
     platform: process.platform,
     smokeTest: process.env.ELECTRON_SMOKE_TEST === '1',
+    getCanvasCapabilities: () => ipcRenderer.invoke('canvas:capabilities'),
+    generateCanvas: (input) => ipcRenderer.invoke('canvas:generate', input),
+    cancelCanvas: (id) => ipcRenderer.invoke('canvas:cancel', id),
     getStatus: () => ipcRenderer.invoke('modeling:get-status'),
     getRhinoSnapshot: (revision) => ipcRenderer.invoke('modeling:rhino-snapshot', revision),
     getBlenderSnapshot: (file, revision) => ipcRenderer.invoke('modeling:blender-snapshot', file, revision),
+    getBrepSnapshot: (file, revision) => ipcRenderer.invoke('modeling:brep-snapshot', file, revision),
     createJob: (input) => ipcRenderer.invoke('modeling:create-job', input),
     cancelJob: (id) => ipcRenderer.invoke('modeling:cancel-job', id),
     getJobs: (query) => ipcRenderer.invoke('modeling:get-jobs', query),
