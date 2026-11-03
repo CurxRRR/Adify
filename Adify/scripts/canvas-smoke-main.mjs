@@ -1,5 +1,5 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createJob, getJobs, cancelJob } from '../bridge/server.mjs';
@@ -17,12 +17,60 @@ const models = path.join(output, 'models');
 await mkdir(models, { recursive: true });
 app.setPath('userData', path.join(output, 'user-data'));
 const config = { apiKey: 'offline-canvas-check', baseUrl: 'https://example.invalid', model: 'fixture' };
+let fixtureRevision = 0;
+const cubePreview = (origin, dimensions) => {
+  const [x, y, z] = origin, [width, depth, height] = dimensions;
+  return {
+    positions: [x, y, z, x + width, y, z, x + width, y + depth, z, x, y + depth, z, x, y, z + height, x + width, y, z + height, x + width, y + depth, z + height, x, y + depth, z + height],
+    indices: [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7],
+  };
+};
+const fixtureBrepWorker = async input => {
+  try {
+    const nextRevision = () => `fixture-${++fixtureRevision}`;
+    if (input.command === 'init') {
+      try { JSON.parse(await readFile(input.file, 'utf8')); }
+      catch { await writeFile(input.file, JSON.stringify({ format: 'adify-brep', version: 1, units: 'Millimeters', revision: nextRevision(), objects: [], history: [] })); }
+      return { ok: true, result: { ready: true } };
+    }
+    const project = JSON.parse(await readFile(input.file, 'utf8'));
+    const args = input.arguments || {};
+    if (input.command === 'get_document_summary') return { ok: true, result: { object_count: project.objects.length, units: project.units, objects: project.objects.map(({ id, name, color }) => ({ id, name, color, solid: true })) } };
+    if (input.command === 'get_object_info') return { ok: true, result: project.objects.find(item => item.id === args.id) };
+    if (input.command === 'save_document') return { ok: true, result: { saved: true, object_count: project.objects.length, export_file: `${path.basename(input.file)}.usda` } };
+    let item;
+    if (input.command === 'create_object') {
+      const origin = args.type === 'CYLINDER' ? [args.origin[0] - args.radius, args.origin[1] - args.radius, args.origin[2]] : args.origin;
+      const dimensions = args.type === 'CYLINDER' ? [args.radius * 2, args.radius * 2, args.height] : args.dimensions;
+      item = { id: `fixture-object-${project.objects.length + 1}`, name: args.name || args.type, color: args.color || [190, 205, 180], solid: true, preview: cubePreview(origin, dimensions) };
+      project.objects.push(item);
+    } else if (input.command === 'modify_object') {
+      item = project.objects.find(object => object.id === args.id);
+      if (!item) throw new Error('Fixture object does not exist');
+      if (args.operation === 'translate') item.preview.positions = item.preview.positions.map((value, index) => value + args.translation[index % 3]);
+      if (args.operation === 'difference' && args.removeTool !== false) project.objects = project.objects.filter(object => object.id !== args.toolId);
+      if (args.color) item.color = args.color;
+    } else throw new Error(`Unsupported fixture command ${input.command}`);
+    project.revision = nextRevision();
+    await writeFile(input.file, JSON.stringify(project));
+    return { ok: true, result: { success: true, id: item.id, name: item.name, color: item.color, solid: true, object_count: project.objects.length } };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+};
 const status = async () => ({ bridge: 'electron', mode: 'rhino-mcp-loop', apps: ['blender', 'rhino', 'brep', 'autocad', 'solidworks'].map(id => ({ id, state: id === 'brep' ? 'connected' : 'offline', detail: id === 'brep' ? 'USD BRep' : 'Offline test' })) });
 ipcMain.handle('modeling:get-status', status);
 ipcMain.handle('modeling:get-models', async () => ({ directory: models, models: await listLibraryModels(models) }));
 ipcMain.handle('modeling:get-jobs', (_, query) => ({ jobs: getJobs(query) }));
 ipcMain.handle('modeling:cancel-job', (_, id) => cancelJob(id));
 ipcMain.handle('modeling:brep-snapshot', (_, file, revision) => readBrepPreview(models, file, revision));
+ipcMain.handle('modeling:recommend-platforms', async () => ({
+  version: 1,
+  summary: 'BRep is the precise solid-modeling fixture for this task.',
+  recommendations: [{ id: 'brep', name: 'BRep', priority: 1, role: 'Primary modeling', reason: 'Creates and verifies the requested solid geometry.', executionMode: 'live', state: 'connected', detail: 'USD BRep' }],
+  workflow: [{ order: 1, platformId: 'brep', action: 'Create the precise solid', handoff: '' }],
+  requiresConfirmation: true,
+}));
 const submissions = [];
 installCanvasAiFixtures();
 ipcMain.handle('modeling:create-job', async (_, input) => {
@@ -30,7 +78,7 @@ ipcMain.handle('modeling:create-job', async (_, input) => {
   const existingId = input.brepModelFile ? (await readBrepPreview(models, input.brepModelFile)).objects[0].id : undefined;
   let turn = 0;
   return createJob(input, {
-    prepareBrep: options => prepareBrepSession({ ...options, directory: models }),
+    prepareBrep: options => prepareBrepSession({ ...options, directory: models, worker: fixtureBrepWorker }),
     spatialPlanner: async () => structuredClone(spatialFixture),
     brepAgent: (task, options) => runBrepAgent(task, { ...options, config, request: async (_url, request) => {
       const history = JSON.parse(request.body).input;
@@ -63,6 +111,10 @@ try {
     const library = document.querySelector('[data-testid="asset-manager"]');
     const workspace = library.nextElementSibling;
     check(library.getBoundingClientRect().left === 0 && library.getBoundingClientRect().right <= workspace.getBoundingClientRect().left + 1 && workspace.getBoundingClientRect().right <= chat.getBoundingClientRect().left + 1, 'Asset manager is leftmost, canvas in the middle and chat on the right');
+    const spatialToggle = document.querySelector('[aria-label="生成几何关系与功能块"]');
+    check(spatialToggle?.hasAttribute('data-unchecked') && !document.querySelector('[data-spatial-presentation="panel"]'), 'Spatial generation is off by default and no docked panel is shown');
+    spatialToggle.click(); await wait(50);
+    check(spatialToggle.hasAttribute('data-checked'), 'Spatial generation requires an explicit user choice');
     const method = document.querySelector('[data-active-method="blender"]');
     check(method && Math.abs(method.getBoundingClientRect().width - chat.getBoundingClientRect().width) < 2, 'Active generation method occupies full chat width');
     check(!document.querySelector('#other-generation-methods'), 'Other methods start collapsed');
@@ -99,6 +151,8 @@ try {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     await wait(100);
     [...document.querySelectorAll('button')].find(button => button.textContent.trim() === '提交空间指令').click();
+    for (let i = 0; i < 100 && !document.querySelector('[aria-label="确认建模平台"]'); i++) await wait(50);
+    document.querySelector('[aria-label="确认建模平台"] button:last-of-type').click();
     for (let i = 0; i < 400 && !document.querySelector('[data-canvas-card="model"] [data-object-count="1"]'); i++) await wait(100);
     check(document.querySelectorAll('[data-canvas-card="model"] [data-live-source="brep"][data-object-count="1"]').length === 5, 'Actual BRep geometry reaches the free view and four fixed views');
     for (let i = 0; i < 200 && !(await window.modelingDesktop.getJobs()).jobs.some(job => job.status === 'executed'); i++) await wait(100);
@@ -206,12 +260,18 @@ try {
     check(document.querySelector('select[aria-label="Working units"]').value === 'cm', 'Custom preset survives reload');
     document.querySelector('button[aria-label="Design presets"]').click(); await wait(100);
     document.querySelector('button[aria-label="切换创作画布"], button[aria-label="Toggle creation canvas"]').click(); await wait(300);
+    const spatialToggle = document.querySelector('[aria-label="生成几何关系与功能块"], [aria-label="Generate geometry relationships and functional blocks"]');
+    check(spatialToggle?.hasAttribute('data-unchecked') && !document.querySelector('[data-canvas-card="spatial"]'), 'Spatial choice resets to off after reload');
+    spatialToggle.click(); await wait(100);
+    check(spatialToggle.hasAttribute('data-checked') && document.querySelector('[data-canvas-card="spatial"]'), 'Reloaded canvas shows spatial content only after another explicit choice');
     check(document.querySelector('[data-canvas-card="model"]').style.left === ${JSON.stringify(savedLeft)}, 'Moved card position survives reload');
     check(document.querySelectorAll('[data-canvas-card="command"]').length === 1, 'Conversation restored after reload');
     const input = document.querySelector('textarea');
     input.value = '把现有实体沿 X 方向移动 10 mm'; input._valueTracker?.setValue(''); input.dispatchEvent(new Event('input', { bubbles: true })); await wait(100);
     const submit = [...document.querySelectorAll('button')].find(button => ['提交空间指令', 'Submit command'].includes(button.textContent.trim()));
     check(submit, 'Continuation submit button exists'); submit.click();
+    for (let i = 0; i < 100 && !document.querySelector('[aria-label="确认建模平台"], [aria-label="Confirm modeling platforms"]'); i++) await wait(50);
+    document.querySelector('[aria-label="确认建模平台"] button:last-of-type, [aria-label="Confirm modeling platforms"] button:last-of-type').click();
     for (let i = 0; i < 400 && (await window.modelingDesktop.getJobs()).jobs.filter(job => job.status === 'executed').length < 2; i++) await wait(100);
     check((await window.modelingDesktop.getJobs()).jobs.filter(job => job.status === 'executed').length === 2, 'Reopened model continues through UI');
     check(document.querySelectorAll('[data-canvas-card="command"]').length === 2, 'History is represented by connected command cards');

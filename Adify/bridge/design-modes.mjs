@@ -1,4 +1,6 @@
 export const designModes = [
+  { id: 'architecture', label: 'Architecture Design', units: 'm', detail: 'detailed', symmetry: 'none', geometry: 'Axis-based building drawings', focus: ['Image evidence', 'Axis spacing', 'Wall and opening coordination'],
+    workflow: 'For floor plans, recognize the source image first, establish orientation and scale evidence, then define axes and verified axis distances before drawing wall faces, doors and windows. Mark unreadable dimensions for review instead of inventing precision.' },
   { id: 'game', label: 'Game Design', units: 'm', detail: 'blockout', symmetry: 'auto', geometry: 'Modular mesh', focus: ['Readable silhouette', 'Reusable modules', 'Real-time geometry'],
     workflow: 'Block out silhouette and scale first. Separate reusable modules, use consistent origins, and keep geometric complexity economical. Add collision proxies or LODs only if requested and supported.' },
   { id: 'industrial', label: 'Industrial Design', units: 'mm', detail: 'detailed', symmetry: 'auto', geometry: 'Closed solids', focus: ['Precise dimensions', 'Assembly clearances', 'Functional edges'],

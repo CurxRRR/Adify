@@ -98,5 +98,5 @@ await test('reference understanding is shared by modeling jobs before the geomet
     rhinoAgent: async input => { received = input; return { status: 'executed', message: 'done' }; },
   });
   assert.equal(job.status, 'executed'); assert.equal(job.referenceCount, 1);
-  assert.match(received.prompt, /A curved band/); assert.deepEqual(received.references, []);
+  assert.match(received.prompt, /A curved band/); assert.deepEqual(received.references, [image]);
 });

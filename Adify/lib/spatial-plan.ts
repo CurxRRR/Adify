@@ -7,4 +7,4 @@ export type SpatialPlan = {
   relations: { from: string; to: string; kind: 'adjacent' | 'connected' | 'vertical'; label: string }[];
   constraints: string[];
 };
-export type SpatialState = { status: 'planning' | 'ready' | 'not-applicable' | 'error'; plan?: SpatialPlan; message?: string };
+export type SpatialState = { status: 'pending' | 'planning' | 'ready' | 'not-applicable' | 'error'; plan?: SpatialPlan; message?: string };

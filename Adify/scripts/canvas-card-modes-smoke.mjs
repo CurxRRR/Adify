@@ -38,6 +38,14 @@ export async function verifyCanvasCardModes(window, output) {
     throw new Error('Could not bring card into view: ' + selector);
   };
   const point = selector => execute(`const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };`);
+  await execute(`
+    if (!document.querySelector('[data-canvas-card="spatial"]')) {
+      const toggle = document.querySelector('[aria-label="生成几何关系与功能块"], [aria-label="Generate geometry relationships and functional blocks"]');
+      check(toggle?.hasAttribute('data-unchecked'), 'Spatial card stays absent until explicitly enabled');
+      toggle.click(); await wait(100);
+      check(document.querySelector('[data-canvas-card="spatial"]'), 'Explicit spatial choice adds the canvas card');
+    }
+  `);
   await exit();
   for (const kind of ['command', 'model', 'spatial', 'image', 'text', 'video']) {
     const selector = `[data-canvas-card="${kind}"]`;
@@ -69,14 +77,17 @@ export async function verifyCanvasCardModes(window, output) {
       await execute(`check(document.activeElement === document.querySelector(${JSON.stringify(prompt)}), 'Text prompts accept focus after activation');`);
     }
     if (kind === 'spatial') {
-      await exit();
       const toggle = selector + ' input[type="checkbox"]';
-      const checked = await execute(`return document.querySelector(${JSON.stringify(toggle)}).checked;`);
-      await pointer(await point(toggle));
-      await execute(`check(document.querySelector(${JSON.stringify(toggle)}).checked === ${checked}, 'First click only activates; it does not change generation constraints');`);
-      await pointer(await point(toggle));
-      await execute(`check(document.querySelector(${JSON.stringify(toggle)}).checked !== ${checked}, 'Checkbox works after activation');`);
-      await pointer(await point(toggle));
+      const hasConstraintToggle = await execute(`return Boolean(document.querySelector(${JSON.stringify(selector)})?.querySelector('svg g[role="button"]') && document.querySelector(${JSON.stringify(toggle)}));`);
+      if (hasConstraintToggle) {
+        await exit();
+        const checked = await execute(`return document.querySelector(${JSON.stringify(toggle)}).checked;`);
+        await pointer(await point(toggle));
+        await execute(`check(document.querySelector(${JSON.stringify(toggle)}).checked === ${checked}, 'First click only activates; it does not change generation constraints');`);
+        await pointer(await point(toggle));
+        await execute(`check(document.querySelector(${JSON.stringify(toggle)}).checked !== ${checked}, 'Checkbox works after activation');`);
+        await pointer(await point(toggle));
+      }
     }
     if (kind === 'image') {
       await pointer(await point(selector + ' .canvas-image-name'));

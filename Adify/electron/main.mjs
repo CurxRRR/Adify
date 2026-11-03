@@ -29,7 +29,7 @@ const projectRoot = path.resolve(currentDir, '..');
 const directories = desktopDirectories({ projectRoot, isPackaged: app.isPackaged, userData: app.getPath('userData') });
 process.env.MODELING_CONFIG_FILE ||= directories.configFile;
 const environment = readLocalEnvironment();
-const { createJob, getJobs, getStatuses, cancelJob } = await import('../bridge/server.mjs');
+const { createJob, getJobs, getStatuses, cancelJob, recommendPlatforms } = await import('../bridge/server.mjs');
 const modelDirectory = environment.MODELING_MODEL_DIRECTORY
   ? path.resolve(environment.MODELING_MODEL_DIRECTORY)
   : directories.modelDirectory;
@@ -264,6 +264,7 @@ ipcMain.handle('modeling:get-status', async () => ({
   mode: 'rhino-mcp-loop',
   apps: await getStatuses(),
 }));
+ipcMain.handle('modeling:recommend-platforms', (_event, input) => recommendPlatforms(input));
 ipcMain.handle('modeling:create-job', (_event, input) => {
   if (smokeTest) {
     // Test completion recovery when the submission reply never arrives. The
@@ -475,7 +476,7 @@ function createWindow() {
         const platformReady = document.documentElement.dataset.platform === window.modelingDesktop.platform;
         const nativeControlsReady = window.modelingDesktop.platform !== 'darwin' || Number.parseFloat(getComputedStyle(titlebar).paddingLeft) >= 80;
         const designMode = document.querySelector('select[aria-label="Design mode"]');
-        const targetsReady = ['Game Design', 'Industrial Design', 'Fashion Design', 'Character Design', 'Biological Design', 'Wearable Design'].every(label => [...(designMode?.options || [])].some(option => option.text === label)) && Boolean(document.querySelector('[data-active-method="blender"]')) && !document.querySelector('[aria-label="视窗软件连接角标"]');
+        const targetsReady = ['Architecture Design', 'Game Design', 'Industrial Design', 'Fashion Design', 'Character Design', 'Biological Design', 'Wearable Design'].every(label => [...(designMode?.options || [])].some(option => option.text === label)) && Boolean(document.querySelector('[data-active-method="blender"]')) && !document.querySelector('[aria-label="视窗软件连接角标"]');
       const promptReady = Boolean(document.querySelector('textarea[placeholder="描述你希望的……"]'));
         const cameraDirections = [...document.querySelectorAll('.model-view-direction select')];
         const viewModesReady = ['top', 'front', 'left', 'right'].every(direction => cameraDirections.some(select => select.value === direction));

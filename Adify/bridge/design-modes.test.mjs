@@ -30,9 +30,10 @@ await test('deduplication distinguishes design modes under the same request ID',
   await assert.rejects(createJob({ ...input, designPreset: { units: 'cm' } }, options), /不能用于不同指令/);
 });
 
-await test('six distinct mode defaults support isolated overrides and reject unsupported preset data', () => {
-  assert.equal(designModes.length, 6);
-  assert.equal(new Set(designModes.map(mode => mode.geometry)).size, 6);
+await test('seven distinct mode defaults support isolated overrides and reject unsupported preset data', () => {
+  assert.equal(designModes.length, 7);
+  assert.equal(new Set(designModes.map(mode => mode.geometry)).size, 7);
+  assert.equal(resolveDesignPreset('architecture').geometry, 'Axis-based building drawings');
   assert.equal(resolveDesignPreset('game').units, 'm');
   assert.equal(resolveDesignPreset('fashion').units, 'cm');
   assert.equal(resolveDesignPreset('wearable').geometry, 'Body-fit assembly');

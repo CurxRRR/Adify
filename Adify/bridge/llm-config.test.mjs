@@ -5,7 +5,7 @@ import { describeLlmConfig, readLlmConfig } from './llm-config.mjs';
 // Explicit values prevent a developer's local provider settings affecting tests.
 const environment = {
   LLM_API_KEY: 'test-secret', LLM_BASE_URL: 'https://example.invalid/v1/',
-  LLM_MODEL_GENERAL: 'test-model', LLM_REASONING_EFFORT: 'low',
+  LLM_MODEL_AGENT: '', LLM_MODEL_GENERAL: 'test-model', LLM_REASONING_EFFORT: 'low',
   LLM_MAX_RETRIES: '', LLM_REQUEST_TIMEOUT_MS: '', LLM_TOTAL_TIMEOUT_MS: '',
 };
 
@@ -15,6 +15,11 @@ void test('defaults retain the healthy request timeout and bound all retries to 
   assert.equal(config.totalTimeoutMs, 240000);
   assert.equal(config.maxRetries, 2);
   assert.deepEqual(describeLlmConfig(config), { configured: true, baseUrl: 'https://example.invalid/v1', model: 'test-model' });
+});
+
+void test('the Responses tool-calling agent model is independent from the general canvas model', () => {
+  const config = readLlmConfig({ ...environment, LLM_MODEL_AGENT: 'tool-agent-model' });
+  assert.equal(config.model, 'tool-agent-model');
 });
 
 void test('retry and timeout settings reject malformed values and clamp large budgets', () => {

@@ -74,11 +74,17 @@ export async function verifySpatialCanvas(window, output) {
   await writeFile(path.join(output, 'spatial-card-light.png'), (await window.webContents.capturePage()).toPNG());
   await execute(`
     document.querySelector('[aria-label="Toggle creation canvas"]').click(); await wait(100);
-    check(!document.querySelector('[data-canvas-card="spatial"]') && document.querySelectorAll('[data-spatial-presentation="panel"]').length === 1, 'Viewport keeps one docked spatial panel');
+    check(!document.querySelector('[data-canvas-card="spatial"]') && !document.querySelector('[data-spatial-presentation="panel"]'), 'Viewport does not show a docked spatial panel');
+    const view = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'View');
+    check(view, 'Completed spatial results expose an explicit View action');
+    view.click(); await wait(100);
+    const dialog = document.querySelector('[aria-label="Geometry and functional blocks"]');
+    check(dialog && dialog.querySelector('[data-spatial-presentation="card"]'), 'View opens the spatial result on demand');
+    document.querySelector('[aria-label="Close spatial relationships"]').click(); await wait(50);
     document.querySelector('[aria-label="Toggle creation canvas"]').click(); await wait(150);
     const restored = document.querySelector('[data-canvas-card="spatial"]');
     check(JSON.stringify({ left: restored.style.left, top: restored.style.top, width: restored.style.width, height: restored.style.height }) === ${JSON.stringify(JSON.stringify(saved))}, 'Spatial position and size survive unmount/remount');
     check([...document.querySelectorAll('.canvas-endpoint')].some(el => JSON.parse(el.dataset.connectionId)[0] === 'spatial' && el.dataset.endpoint === 'source' && el.dataset.anchorSide === 'top'), 'Spatial connection edge survives remount');
   `);
-  return ['validated spatial plan appears as a movable, resizable canvas card', 'functional block selection and floor switching', 'spatial constraints toggle and model connection', 'spatial layout persists and viewport retains one docked panel'];
+  return ['validated spatial plan appears as a movable, resizable canvas card', 'functional block selection and floor switching', 'spatial constraints toggle and model connection', 'spatial layout persists and viewport opens it only on demand'];
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createJob, getJobs, cancelJob } from './server.mjs';
+import { createJob, getJobs, cancelJob, recommendPlatforms } from './server.mjs';
 
 await test('Rhino submissions use the live agent and retain ordered events', async () => {
   const job = await createJob({ prompt: '逐步创建', targets: ['rhino'] }, { planner: async () => { throw new Error('Offline planner must not run'); }, rhinoAgent: async (_, { emit }) => {
@@ -49,6 +49,62 @@ await test('visual references reach the modeling agent without being stored in j
   assert.deepEqual(received, [reference]);
   assert.equal(job.referenceCount, 1);
   assert.equal(Object.hasOwn(job, 'references'), false);
+});
+
+await test('architecture floor-plan specialization runs after recognition and before the Rhino modeling agent', async () => {
+  const reference = { name: 'floor-plan.jpg', kind: 'image', intent: 'form', imageUrl: 'data:image/jpeg;base64,YQ==' };
+  const calls = [];
+  let received;
+  const job = await createJob({ prompt: '按户型图画平面图', targets: ['rhino'], designMode: 'architecture', references: [reference] }, {
+    referenceAnalyzer: async () => ({ text: '识别到外墙和 13550 总尺寸', models: ['vision'] }),
+    designAgent: async (input) => {
+      calls.push(input);
+      return { prompt: `${input.prompt}\nAXIS PLAN READY`, agent: { id: 'architecture-floor-plan', plan: { axes: {} } } };
+    },
+    rhinoAgent: async input => { received = input; return { status: 'executed', executedCount: 1, message: '完成' }; },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].referenceAnalysis, '识别到外墙和 13550 总尺寸');
+  assert.deepEqual(calls[0].references, [reference]);
+  assert.match(received.prompt, /AXIS PLAN READY/);
+  assert.deepEqual(received.floorPlan, { axes: {} });
+  assert.equal(job.agent.id, 'architecture-floor-plan');
+  assert.equal(Object.hasOwn(job, 'references'), false);
+});
+
+await test('multi-platform jobs run in confirmed order and retain a result for each platform', async () => {
+  const calls = [];
+  const job = await createJob({ prompt: '先建曲面再渲染', targets: ['rhino', 'blender'], platformPlan: { summary: '分工', workflow: [
+    { platformId: 'rhino', action: '建立精确曲面', handoff: '交给渲染阶段' },
+    { platformId: 'blender', action: '完成材质渲染' },
+  ] } }, {
+    prepareRhino: async () => { calls.push('prepare-rhino'); return { modelFile: 'surface.3dm' }; },
+    saveRhino: async () => calls.push('save-rhino'),
+    rhinoAgent: async input => { calls.push(`agent-${input.targets[0]}`); assert.match(input.prompt, /建立精确曲面/); return { status: 'executed', executedCount: 2, objectIds: ['r1'], message: '曲面完成' }; },
+    prepareBlender: async () => { calls.push('prepare-blender'); return { modelFile: 'render.blend', continued: false, connect: async () => {} }; },
+    blenderAgent: async input => { calls.push(`agent-${input.targets[0]}`); assert.match(input.prompt, /完成材质渲染/); return { status: 'executed', executedCount: 3, objectIds: ['b1'], message: '渲染完成' }; },
+  });
+  assert.deepEqual(calls, ['prepare-rhino', 'agent-rhino', 'save-rhino', 'prepare-blender', 'agent-blender']);
+  assert.equal(job.status, 'executed');
+  assert.equal(job.executedCount, 5);
+  assert.deepEqual(job.modelFiles, ['surface.3dm', 'render.blend']);
+  assert.deepEqual(job.platformResults.map(result => result.target), ['rhino', 'blender']);
+  assert.match(job.message, /Rhino、Blender/);
+});
+
+await test('platform recommendation waits for confirmation data and preserves availability', async () => {
+  let received;
+  const result = await recommendPlatforms({ prompt: '制作机械零件', preferredTargets: ['blender'] }, {
+    config: { apiKey: 'fixture' },
+    statuses: [{ id: 'brep', state: 'connected', detail: 'ready' }],
+    router: async (input, options) => {
+      received = { input, statuses: options.statuses };
+      return { requiresConfirmation: true, recommendations: [{ id: 'brep' }] };
+    },
+  });
+  assert.equal(received.input.prompt, '制作机械零件');
+  assert.equal(received.statuses[0].id, 'brep');
+  assert.equal(result.requiresConfirmation, true);
 });
 
 await test('cancel stops a live job and another Rhino task is rejected while busy', async () => {

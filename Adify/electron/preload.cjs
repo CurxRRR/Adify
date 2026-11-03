@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld(
     generateCanvas: (input) => ipcRenderer.invoke('canvas:generate', input),
     cancelCanvas: (id) => ipcRenderer.invoke('canvas:cancel', id),
     getStatus: () => ipcRenderer.invoke('modeling:get-status'),
+    recommendPlatforms: (input) => ipcRenderer.invoke('modeling:recommend-platforms', input),
     getRhinoSnapshot: (revision) => ipcRenderer.invoke('modeling:rhino-snapshot', revision),
     getBlenderSnapshot: (file, revision) => ipcRenderer.invoke('modeling:blender-snapshot', file, revision),
     getBrepSnapshot: (file, revision) => ipcRenderer.invoke('modeling:brep-snapshot', file, revision),

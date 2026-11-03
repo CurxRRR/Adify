@@ -11,6 +11,7 @@ import {
   Film,
   Image as ImageIcon,
   Layers3,
+  LayoutTemplate,
   LoaderCircle,
   Moon,
   Paperclip,
@@ -106,6 +107,7 @@ type ModelingJobInput = {
   rhinoSession?: string;
   rhinoModelFile?: string;
   references?: ModelingReference[];
+  platformPlan?: { summary?: string; workflow: { platformId: string; action: string; handoff?: string }[] };
 };
 type TaskStatus = 'idle' | 'running' | 'success' | 'error';
 type Language = 'zh' | 'en';
@@ -137,6 +139,8 @@ export default function Home() {
     onSecondary?: () => void;
     tone?: 'danger' | 'signal';
   } | null>(null);
+  const [platformRouting, setPlatformRouting] = useState(false);
+  const [platformProposal, setPlatformProposal] = useState<{ recommendation: ModelingPlatformRecommendation; selected: string[] } | null>(null);
   const [selected, setSelected] = useState<string[]>(['blender']);
   const [safeMode, setSafeMode] = useState(true);
   const [prompt, setPrompt] = useState('');
@@ -160,7 +164,8 @@ export default function Home() {
   const [commandInput, setCommandInput] = useState<ModelingJobInput | null>(null);
   const [generatedCode, setGeneratedCode] = useState('');
   const spatialPlans = useRef<Record<string, SpatialPlan | undefined>>({});
-  const [spatialEnabled, setSpatialEnabled] = useState(true);
+  const [spatialEnabled, setSpatialEnabled] = useState(false);
+  const [spatialOpen, setSpatialOpen] = useState(false);
   const [spatialStates, setSpatialStates] = useState<Record<string, SpatialState | undefined>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [conversations, setConversations] = useState<Record<string, { role: 'user' | 'assistant'; text: string }[]>>({});
@@ -397,14 +402,14 @@ export default function Home() {
   const createJob = useCallback(
     async (input: ModelingJobInput, progressCompletion?: Promise<DesktopJob>) => {
       input = { ...input, designMode: designMode || undefined, designPreset: designMode ? designPreset : undefined, spatialDiagram: spatialEnabled, previousSpatialPlan: spatialEnabled ? spatialPlans.current[activeSessionId] : undefined };
-      setSpatialStates(current => ({ ...current, [activeSessionId]: spatialEnabled ? { status: 'planning' } : undefined }));
+      setSpatialStates(current => ({ ...current, [activeSessionId]: spatialEnabled ? { status: 'pending' } : undefined }));
       setCommandInput({
         ...input,
         targets: [...input.targets],
         references: input.references?.map((reference) => ({ ...reference, imageUrl: '[visual reference omitted]' })),
       });
       setGeneratedCode('');
-      type ModelingResult = { spatial?: SpatialState; id?: string; status?: string; error?: string; code?: string; message?: string; modelFile?: string; objectCount?: number; layerCount?: number; executedCount?: number };
+      type ModelingResult = { spatial?: SpatialState; id?: string; status?: string; error?: string; code?: string; message?: string; modelFile?: string; modelFiles?: string[]; platformResults?: { target: string; modelFile?: string }[]; objectCount?: number; layerCount?: number; executedCount?: number };
       const responseController = new AbortController();
       const submitRequest = async (): Promise<ModelingResult> => {
       if (window.modelingDesktop) {
@@ -432,7 +437,7 @@ export default function Home() {
       const submitted = submitRequest();
       const result = await (progressCompletion ? Promise.race([submitted, progressCompletion]) : submitted)
         .catch(error => {
-          setSpatialStates(current => ({ ...current, [activeSessionId]: current[activeSessionId]?.status === 'planning' ? { status: 'error', message: error instanceof Error ? error.message : '几何关系生成失败' } : current[activeSessionId] }));
+          setSpatialStates(current => ({ ...current, [activeSessionId]: ['pending', 'planning'].includes(current[activeSessionId]?.status || '') ? { status: 'error', message: error instanceof Error ? error.message : '几何关系生成失败' } : current[activeSessionId] }));
           throw error;
         }).finally(() => responseController.abort());
       setJobId(result.id || '未知任务');
@@ -441,21 +446,19 @@ export default function Home() {
       if (result.status === 'error' || result.status === 'cancelled') throw new Error(result.message || '建模任务已停止');
       assertJobCompleted(result);
       setGeneratedCode(result.code || '');
-      if (result.modelFile && window.modelingDesktop) {
-        const target = input.targets.length === 1 ? input.targets[0] : undefined;
-        if (target === 'blender' || target === 'rhino') {
-          setActivePlatformSessions((current) => ({ ...current, [target]: activeSessionId }));
-        }
-        const generatedFile = result.modelFile;
+      const generatedFiles = [...new Set([...(result.modelFiles || []), ...(result.modelFile ? [result.modelFile] : [])])];
+      if (generatedFiles.length && window.modelingDesktop) {
+        const liveTargets = (result.platformResults || input.targets.map(target => ({ target }))).map(item => item.target).filter(target => target === 'blender' || target === 'rhino');
+        setActivePlatformSessions((current) => ({ ...current, ...Object.fromEntries(liveTargets.map(target => [target, activeSessionId])) }));
         const objectCount = result.objectCount;
         const layerCount = result.layerCount;
         const catalog = await window.modelingDesktop.getModels();
         setModels(catalog.models);
-        const created = catalog.models.find((item) => item.file === generatedFile);
-        if (created) {
-          setModels(catalog.models.map(model => model.file === created.file
+        const createdFiles = generatedFiles.filter(file => catalog.models.some(item => item.representations.some(representation => representation.file === file)));
+        if (createdFiles.length) {
+          setModels(catalog.models.map(model => createdFiles.includes(model.file)
             ? { ...model, objectCount: objectCount ?? model.objectCount, layerCount: layerCount ?? model.layerCount } : model));
-          setSessionModelFiles(current => ({ ...current, [activeSessionId]: [created.file] }));
+          setSessionModelFiles(current => ({ ...current, [activeSessionId]: createdFiles }));
           setModelRevision((current) => current + 1);
         }
       }
@@ -880,8 +883,8 @@ export default function Home() {
     });
   };
 
-  const submit = async () => {
-    if (submissionInFlight.current || sessionBusy || referenceBusy || previewOnly || sessionLimitReached || !prompt.trim() || selected.length === 0 || !sessionsReady) return;
+  const executeSubmission = async (taskTargets: string[], platformPlan?: ModelingJobInput['platformPlan']) => {
+    if (submissionInFlight.current || sessionBusy || referenceBusy || previewOnly || sessionLimitReached || !prompt.trim() || taskTargets.length === 0 || !sessionsReady) return;
     submissionInFlight.current = true;
     setRunning(true);
     setJobId('尚未提交');
@@ -891,7 +894,7 @@ export default function Home() {
     setSessions((current) => current.map((session) => session.id === sessionId && !session.title ? { ...session, title: prompt.trim().slice(0, 28) } : session));
     let lastSequence = 0;
     let finished = false;
-    let previewFile = '';
+    const previewFiles = new Set<string>();
     let completeFromProgress: (job: DesktopJob) => void = () => {};
     const progressCompletion = new Promise<DesktopJob>(resolve => { completeFromProgress = resolve; });
     let pollTimer: ReturnType<typeof setTimeout> | undefined;
@@ -908,15 +911,17 @@ export default function Home() {
         if (job.spatial?.status === 'ready' || job.spatial?.status === 'not-applicable') spatialPlans.current[sessionId] = job.spatial.plan;
         if (job.spatial) setSpatialStates(current => ({ ...current, [sessionId]: job.spatial }));
         if (['executed', 'planned', 'built', 'error', 'cancelled'].includes(job.status)) completeFromProgress(job);
-        if (job.modelFile && previewFile !== job.modelFile && window.modelingDesktop) {
+        const progressFiles = [...new Set([...(job.modelFiles || []), ...(job.modelFile ? [job.modelFile] : [])])];
+        const undiscoveredFile = progressFiles.find(file => !previewFiles.has(file));
+        if (undiscoveredFile && window.modelingDesktop) {
           try {
             const catalog = await window.modelingDesktop.getModels();
             if (finished) return;
             setModels(catalog.models);
-            const created = catalog.models.find(model => model.file === job.modelFile);
-            if (created && previewFile !== created.file) {
-              previewFile = created.file;
-              setSessionModelFiles(current => ({ ...current, [sessionId]: [created.file] }));
+            const createdFiles = progressFiles.filter(file => catalog.models.some(model => model.file === file));
+            if (createdFiles.length) {
+              createdFiles.forEach(file => previewFiles.add(file));
+              setSessionModelFiles(current => ({ ...current, [sessionId]: createdFiles }));
               setModelRevision(current => current + 1);
             }
           } catch { /* Retry discovering the new file on the next progress update. */ }
@@ -938,10 +943,10 @@ export default function Home() {
       language === 'zh' ? '正在验证建模指令…' : 'Validating model command…',
     );
     try {
-      const blenderModelFile = selected.length === 1 && selected[0] === 'blender' && loadedModel?.file.toLowerCase().endsWith('.blend') ? loadedModel.file : undefined;
-      const rhinoModelFile = selected.length === 1 && selected[0] === 'rhino' && loadedModel?.file.toLowerCase().endsWith('.3dm') ? loadedModel.file : undefined;
-      const brepModelFile = selected[0] === 'brep' && loadedModel?.file.toLowerCase().endsWith('.adbrep') ? loadedModel.file : undefined;
-      const submitted = createJob({ requestId, prompt: prompt.trim(), targets: selected, safeMode, references: activeReferences, blenderSession: sessionId, blenderModelFile, rhinoSession: sessionId, rhinoModelFile, brepModelFile }, progressCompletion);
+      const blenderModelFile = taskTargets.length === 1 && taskTargets[0] === 'blender' && loadedModel?.file.toLowerCase().endsWith('.blend') ? loadedModel.file : undefined;
+      const rhinoModelFile = taskTargets.length === 1 && taskTargets[0] === 'rhino' && loadedModel?.file.toLowerCase().endsWith('.3dm') ? loadedModel.file : undefined;
+      const brepModelFile = taskTargets.length === 1 && taskTargets[0] === 'brep' && loadedModel?.file.toLowerCase().endsWith('.adbrep') ? loadedModel.file : undefined;
+      const submitted = createJob({ requestId, prompt: prompt.trim(), targets: taskTargets, safeMode, references: activeReferences, blenderSession: sessionId, blenderModelFile, rhinoSession: sessionId, rhinoModelFile, brepModelFile, platformPlan }, progressCompletion);
       setPrompt('');
       const result = await submitted;
       setConversations((current) => ({ ...current, [sessionId]: [...(current[sessionId] || []), { role: 'assistant', text: result.message || 'AI 方案已生成' }] }));
@@ -965,6 +970,33 @@ export default function Home() {
       if (window.modelingDesktop) {
         void window.modelingDesktop.getModels().then(catalog => setModels(catalog.models)).catch(() => undefined);
       }
+    }
+  };
+
+  const submit = async () => {
+    if (platformRouting || submissionInFlight.current || sessionBusy || referenceBusy || previewOnly || sessionLimitReached || !prompt.trim() || !sessionsReady) return;
+    if (window.modelingDesktop?.smokeTest) {
+      await executeSubmission(selected);
+      return;
+    }
+    setPlatformRouting(true);
+    addLog('active', language === 'zh' ? '建模平台 Agent 正在分析任务…' : 'The modeling-platform agent is analyzing the task…');
+    try {
+      const input = { prompt: prompt.trim(), designMode: designMode || undefined, referenceCount: activeReferences.length, preferredTargets: selected };
+      let recommendation: ModelingPlatformRecommendation;
+      if (window.modelingDesktop?.recommendPlatforms) recommendation = await window.modelingDesktop.recommendPlatforms(input);
+      else {
+        const response = await fetch(`${BRIDGE_URL}/api/platforms/recommend`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal: AbortSignal.timeout(240000) });
+        const result = await response.json() as ModelingPlatformRecommendation & { error?: string };
+        if (!response.ok) throw new Error(result.error || (language === 'zh' ? '建模平台识别失败' : 'Platform routing failed'));
+        recommendation = result;
+      }
+      setPlatformProposal({ recommendation, selected: recommendation.recommendations.map(item => item.id) });
+      addLog('good', language === 'zh' ? '平台建议已生成，等待确认' : 'Platform recommendation ready for confirmation');
+    } catch (error) {
+      addLog('warn', error instanceof Error ? error.message : language === 'zh' ? '建模平台识别失败' : 'Platform routing failed');
+    } finally {
+      setPlatformRouting(false);
     }
   };
 
@@ -1155,10 +1187,13 @@ export default function Home() {
             commandInput={commandInput}
             generatedCode={generatedCode}
             logs={logs}
-            spatialDiagram={<SpatialDiagram key={activeSessionId} embedded state={spatialStates[activeSessionId]} enabled={spatialEnabled} onEnabledChange={setSpatialEnabled} busy={running || sessionBusy} language={language} previewOnly={previewOnly} />}
+            spatialDiagram={spatialEnabled || spatialStates[activeSessionId] ? <SpatialDiagram key={activeSessionId} embedded state={spatialStates[activeSessionId]} enabled={spatialEnabled} onEnabledChange={setSpatialEnabled} busy={running || sessionBusy} language={language} previewOnly={previewOnly} /> : null}
+            spatialEnabled={spatialEnabled}
+            spatialState={spatialStates[activeSessionId]}
+            onSpatialEnabledChange={setSpatialEnabled}
+            onSpatialOpen={() => setSpatialOpen(true)}
           />
           </div>
-          {!canvasMode && <SpatialDiagram key={activeSessionId} state={spatialStates[activeSessionId]} enabled={spatialEnabled} onEnabledChange={setSpatialEnabled} busy={running || sessionBusy} language={language} previewOnly={previewOnly} />}
         </section>
 
         <ChatSidebar
@@ -1180,6 +1215,7 @@ export default function Home() {
           prompt={prompt}
           setPrompt={setPrompt}
           running={running}
+          routing={platformRouting}
           sessionBusy={sessionBusy || referenceBusy || videoQueue.length > 0}
           references={activeReferences}
           referenceBusy={referenceBusy}
@@ -1254,12 +1290,62 @@ export default function Home() {
           </div>
         </div>
       ) : null}
+      {platformProposal ? (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/65">
+          <dialog open aria-label={language === 'zh' ? '确认建模平台' : 'Confirm modeling platforms'} className="relative m-0 max-h-[calc(100vh-2rem)] w-[38rem] max-w-[calc(100vw-2rem)] overflow-y-auto border border-[var(--line)] bg-[var(--popover)] p-5 text-[var(--text)] shadow-[var(--shadow)]">
+            <p className="text-sm font-medium text-[var(--text)]">{language === 'zh' ? 'AI 建模平台建议' : 'AI platform recommendation'}</p>
+            <p className="mt-2 text-xs leading-5 text-[var(--muted-text)]">{platformProposal.recommendation.summary}</p>
+            <div className="mt-4 space-y-2">
+              {appCatalog.map(platform => {
+                const recommendation = platformProposal.recommendation.recommendations.find(item => item.id === platform.id);
+                const checked = platformProposal.selected.includes(platform.id);
+                const status = apps.find(item => item.id === platform.id);
+                return <label key={platform.id} aria-label={`${language === 'zh' ? '选择' : 'Select'} ${platform.name}`} className={`flex cursor-pointer gap-3 border p-3 ${checked ? 'border-[var(--signal-border)] bg-[var(--signal-soft)]' : 'border-[var(--line)] bg-[var(--panel)]'}`}>
+                  <input type="checkbox" checked={checked} onChange={() => setPlatformProposal(current => current ? { ...current, selected: checked ? current.selected.filter(id => id !== platform.id) : [...current.selected, platform.id] } : current)} className="mt-0.5" />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center justify-between gap-2 text-xs font-medium text-[var(--text)]"><span>{platform.name}{recommendation ? ` · ${recommendation.role}` : ''}</span><span className="text-[10px] text-[var(--soft-text)]">{status?.state === 'connected' ? language === 'zh' ? '已连接' : 'Connected' : status?.state === 'setup' ? language === 'zh' ? '仅生成方案' : 'Plan only' : language === 'zh' ? '确认后启动' : 'Launch after confirmation'}</span></span>
+                    <span className="mt-1 block text-[11px] leading-5 text-[var(--muted-text)]">{recommendation?.reason || (language === 'zh' ? 'AI 未优先推荐；可以手动加入本任务。' : 'Not prioritized by AI; you can add it manually.')}</span>
+                  </span>
+                </label>;
+              })}
+            </div>
+            {platformProposal.recommendation.workflow.length ? <div className="mt-4 border border-[var(--line)] bg-[var(--workspace)] p-3"><p className="text-[11px] font-medium text-[var(--text)]">{language === 'zh' ? '执行与交接顺序' : 'Execution and handoff order'}</p><ol className="mt-2 space-y-1 text-[11px] leading-5 text-[var(--muted-text)]">{platformProposal.recommendation.workflow.filter(step => platformProposal.selected.includes(step.platformId)).map(step => <li key={`${step.order}-${step.platformId}`}>{step.order}. {appCatalog.find(item => item.id === step.platformId)?.name || step.platformId} — {step.action}{step.handoff ? `；${step.handoff}` : ''}</li>)}</ol></div> : null}
+            <p className="mt-3 text-[10px] leading-4 text-[var(--soft-text)]">{language === 'zh' ? '只有确认后才会启动软件。多个平台将按上方顺序依次执行，已完成的平台结果会保留。' : 'Software starts only after confirmation. Multiple platforms run sequentially and completed results are retained.'}</p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setPlatformProposal(null)} className="h-9 border border-[var(--line)] bg-[var(--panel)] px-4 text-xs text-[var(--text)]">{language === 'zh' ? '返回修改任务' : 'Back'}</button>
+              <button type="button" disabled={!platformProposal.selected.length} onClick={() => {
+                const recommendedOrder = platformProposal.recommendation.recommendations.map(item => item.id).filter(id => platformProposal.selected.includes(id));
+                const extra = platformProposal.selected.filter(id => !recommendedOrder.includes(id));
+                setPlatformProposal(null);
+                const confirmedTargets = [...recommendedOrder, ...extra];
+                const workflow = platformProposal.recommendation.workflow.filter(step => confirmedTargets.includes(step.platformId)).map(step => ({ platformId: step.platformId, action: step.action, handoff: step.handoff }));
+                void executeSubmission(confirmedTargets, { summary: platformProposal.recommendation.summary, workflow });
+              }} className="h-9 border border-[var(--signal-border)] bg-[var(--primary)] px-4 text-xs text-[var(--primary-foreground)] disabled:opacity-40">{language === 'zh' ? `确认并启动 ${platformProposal.selected.length} 个平台` : `Confirm ${platformProposal.selected.length} platform(s)`}</button>
+            </div>
+          </dialog>
+        </div>
+      ) : null}
+      {spatialOpen ? (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/65">
+          <dialog open aria-label={language === 'zh' ? '几何关系与功能块' : 'Geometry and functional blocks'} className="relative m-0 flex h-[min(680px,calc(100vh-2rem))] w-[min(920px,calc(100vw-2rem))] flex-col border border-[var(--line)] bg-[var(--popover)] p-0 text-[var(--text)] shadow-[var(--shadow)]">
+            <header className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--line)] px-4">
+              <span className="flex items-center gap-2 text-xs font-medium"><LayoutTemplate className="size-4 text-[var(--signal)]" />{language === 'zh' ? '几何关系 · 功能块' : 'Geometry · Functions'}</span>
+              <button type="button" onClick={() => setSpatialOpen(false)} aria-label={language === 'zh' ? '关闭几何关系窗口' : 'Close spatial relationships'} className="grid size-8 place-items-center text-[var(--muted-text)] hover:text-[var(--text)]"><X className="size-4" /></button>
+            </header>
+            <div className="min-h-0 flex-1 overflow-hidden"><SpatialDiagram key={`dialog-${activeSessionId}`} embedded state={spatialStates[activeSessionId]} enabled={spatialEnabled} onEnabledChange={setSpatialEnabled} busy={running || sessionBusy} language={language} previewOnly={previewOnly} /></div>
+          </dialog>
+        </div>
+      ) : null}
     </main>
   );
 }
 
 type ModelPreviewProps = {
   spatialDiagram: ReactNode;
+  spatialEnabled: boolean;
+  spatialState?: SpatialState;
+  onSpatialEnabledChange: (value: boolean) => void;
+  onSpatialOpen: () => void;
   designMode: string;
   onDesignModeChange: (value: string) => void;
   designPreset: DesignPresetOverrides;
@@ -1288,6 +1374,10 @@ type ModelPreviewProps = {
 
 function ModelPreview({
   spatialDiagram,
+  spatialEnabled,
+  spatialState,
+  onSpatialEnabledChange,
+  onSpatialOpen,
   designMode,
   onDesignModeChange,
   designPreset,
@@ -1437,6 +1527,12 @@ function ModelPreview({
             aria-label={language === 'zh' ? '切换安全模式' : 'Toggle safe mode'}
             className="scale-75"
           />
+        </div>
+        <div className="flex h-5 shrink-0 items-center gap-1 border border-t-0 border-l-0 border-[var(--line)] bg-[var(--panel)] px-2 text-[10px] text-[var(--muted-text)]" title={language === 'zh' ? '主动选择后，在模型完成后生成几何关系与功能分区' : 'Opt in to generate spatial relationships after modeling'}>
+          <LayoutTemplate className="size-3.5 text-[var(--signal)]" />
+          <span>{language === 'zh' ? '几何关系' : 'Spatial'}</span>
+          <Switch checked={spatialEnabled} onCheckedChange={onSpatialEnabledChange} disabled={sessionBusy || taskStatus === 'running' || previewOnly} aria-label={language === 'zh' ? '生成几何关系与功能块' : 'Generate geometry relationships and functional blocks'} className="scale-75" />
+          {spatialState ? <button type="button" onClick={onSpatialOpen} className="ml-1 text-[var(--signal)] hover:underline">{language === 'zh' ? '查看' : 'View'}</button> : null}
         </div>
       </div>
 
@@ -1916,6 +2012,7 @@ type ChatSidebarProps = {
   prompt: string;
   setPrompt: (value: string) => void;
   running: boolean;
+  routing: boolean;
   sessionBusy: boolean;
   references: ModelingReference[];
   referenceBusy: boolean;
@@ -1953,6 +2050,7 @@ function ChatSidebar({
   prompt,
   setPrompt,
   running,
+  routing,
   sessionBusy,
   references,
   referenceBusy,
@@ -1987,7 +2085,7 @@ function ChatSidebar({
         {headerActions}
       </div>
 
-      <GenerationSelector key={activeSoftware} methods={appCatalog} active={activeSoftware} disabled={running || sessionBusy || !sessionsReady} language={language} onSelect={onSelectSoftware} onLaunch={launchApp} launching={launchingApps.includes(activeSoftware)} />
+      <GenerationSelector key={activeSoftware} methods={appCatalog} active={activeSoftware} disabled={running || routing || sessionBusy || !sessionsReady} language={language} onSelect={onSelectSoftware} onLaunch={launchApp} launching={launchingApps.includes(activeSoftware)} />
       <div className="flex shrink-0 items-stretch border-b border-[var(--line)] p-0">
         <select value={activeSessionId} onChange={(event) => onSelectSession(event.target.value)} disabled={running || sessionBusy || !sessionsReady}
           aria-label={language === 'zh' ? '切换会话' : 'Switch conversation'}
@@ -2051,7 +2149,7 @@ function ChatSidebar({
             />
             <button
               type="button"
-              disabled={running || sessionBusy || previewOnly || references.length >= MAX_MODELING_REFERENCES}
+              disabled={running || routing || sessionBusy || previewOnly || references.length >= MAX_MODELING_REFERENCES}
               onClick={() => referenceInput.current?.click()}
               aria-label={language === 'zh' ? '添加图片或视频参考' : 'Add image or video reference'}
               className="grid size-6 place-items-center border border-[var(--line)] text-[var(--muted-text)] hover:border-[var(--signal-border)] hover:text-[var(--signal)] disabled:opacity-40"
@@ -2087,7 +2185,7 @@ function ChatSidebar({
               </button>
             </div>
           )) : (
-            <button type="button" disabled={running || sessionBusy || previewOnly} onClick={() => referenceInput.current?.click()} className="flex h-full w-full items-center justify-center gap-1.5 text-[9px] text-[var(--soft-text)] hover:text-[var(--signal)] disabled:opacity-40">
+            <button type="button" disabled={running || routing || sessionBusy || previewOnly} onClick={() => referenceInput.current?.click()} className="flex h-full w-full items-center justify-center gap-1.5 text-[9px] text-[var(--soft-text)] hover:text-[var(--signal)] disabled:opacity-40">
               <Paperclip className="size-3" />
               {language === 'zh' ? '添加图片 / 视频参考（视频筛选参考帧）' : 'Add image / video reference (select video reference frames)'}
             </button>
@@ -2096,7 +2194,7 @@ function ChatSidebar({
         <Textarea
           value={prompt}
           onChange={(event) => setPrompt(event.target.value)}
-          disabled={sessionBusy || previewOnly || limitReached}
+          disabled={routing || sessionBusy || previewOnly || limitReached}
           className="h-32 min-h-32 max-h-32 resize-none overflow-y-auto rounded-none border-0 bg-[var(--workspace)] px-4 py-3 text-sm leading-6 text-[var(--text)] shadow-none [field-sizing:fixed] focus-visible:ring-0"
           placeholder={
             language === 'zh'
@@ -2107,17 +2205,17 @@ function ChatSidebar({
         <div className="border-t border-[var(--line)] p-0">
           <Button
             onClick={running ? () => void stopJob().catch(() => undefined) : submit}
-            disabled={running ? !jobId.startsWith('JOB-') : sessionBusy || previewOnly || limitReached || !prompt.trim() || selectedCount === 0}
+            disabled={running ? !jobId.startsWith('JOB-') : routing || sessionBusy || previewOnly || limitReached || !prompt.trim() || selectedCount === 0}
             className={`h-11 w-full rounded-none text-[var(--primary-foreground)] hover:brightness-95 ${running ? 'bg-[var(--danger)]' : 'bg-[var(--primary)]'}`}
           >
             <Play className="size-4 fill-current" />
             {language === 'zh'
               ? running
                 ? '停止执行（保留已建对象）'
-                : '提交空间指令'
+                : routing ? 'AI 正在选择建模平台…' : '提交空间指令'
               : running
                 ? 'Stop (keep created objects)'
-                : 'Submit command'}
+                : routing ? 'AI is selecting platforms…' : 'Submit command'}
           </Button>
         </div>
       </div>

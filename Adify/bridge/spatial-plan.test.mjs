@@ -41,48 +41,61 @@ await test('plan request includes references and previous plan, rejects incomple
   await assert.rejects(planSpatialLayout({ prompt: '房屋' }, { config, request: async () => new Response(JSON.stringify({ status: 'incomplete', output: [] })) }), /几何关系方案无效/);
 });
 
-await test('publishes the exact plan before modeling and sends the same constraints to the agent', async () => {
+await test('models first, then publishes the spatial plan without changing the completed model', async () => {
   const plan = fixture();
+  const sequence = [];
   const job = await createJob({ prompt: '建L形房屋', targets: ['rhino'], spatialDiagram: true, previousSpatialPlan: plan }, {
-    spatialPlanner: async (input) => { assert.deepEqual(input.previousSpatialPlan, plan); return plan; },
+    spatialPlanner: async (input) => {
+      sequence.push('spatial');
+      assert.deepEqual(input.previousSpatialPlan, plan);
+      const finalizing = getJobs().find(j => j.prompt === '建L形房屋');
+      assert.equal(finalizing.status, 'finalizing');
+      assert.equal(finalizing.spatial.status, 'planning');
+      return plan;
+    },
     rhinoAgent: async input => {
+      sequence.push('model');
       const running = getJobs().find(j => j.prompt === '建L形房屋');
-      assert.equal(running.spatial.status, 'ready');
-      assert.deepEqual(running.spatial.plan, plan);
-      assert.ok(input.prompt.includes(JSON.stringify(running.spatial.plan)));
+      assert.equal(running.spatial.status, 'pending');
+      assert.equal(input.prompt, '建L形房屋');
       return { status: 'executed', executedCount: 1, message: '完成' };
     },
   });
+  assert.deepEqual(sequence, ['model', 'spatial']);
+  assert.equal(job.status, 'executed');
   assert.deepEqual(job.spatial.plan, plan);
 });
 
-await test('invalid planning never starts modeling; cancellation stops the planning stage', async () => {
+await test('invalid or cancelled post-model planning preserves the completed model', async () => {
   let modeled = false;
-  await assert.rejects(createJob({ prompt: '无效房屋', targets: ['rhino'], spatialDiagram: true }, {
-    spatialPlanner: async () => ({}), rhinoAgent: async () => { modeled = true; },
-  }), /几何关系方案无效/);
-  assert.equal(modeled, false);
-  assert.equal(getJobs().find(j => j.prompt === '无效房屋').spatial.status, 'error');
+  const invalid = await createJob({ prompt: '无效房屋', targets: ['rhino'], spatialDiagram: true }, {
+    spatialPlanner: async () => ({}), rhinoAgent: async () => { modeled = true; return { status: 'executed', executedCount: 1, message: '模型完成' }; },
+  });
+  assert.equal(modeled, true);
+  assert.equal(invalid.status, 'executed');
+  assert.equal(invalid.spatial.status, 'error');
   let ready;
   const started = new Promise(resolve => { ready = resolve; });
   const promise = createJob({ prompt: '停止空间规划', targets: ['rhino'], spatialDiagram: true }, {
     spatialPlanner: async (_input, { signal }) => { ready(); await new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('已停止')), { once: true })); },
-    rhinoAgent: async () => { modeled = true; },
+    rhinoAgent: async () => ({ status: 'executed', executedCount: 1, message: '模型完成' }),
   });
   await started;
   const job = getJobs().find(j => j.prompt === '停止空间规划');
   cancelJob(job.id);
-  await assert.rejects(promise, /已停止/);
-  assert.equal(job.status, 'cancelled');
+  await promise;
+  assert.equal(job.status, 'executed');
   assert.equal(job.spatial.status, 'error');
-  assert.equal(modeled, false);
+  assert.match(job.spatial.message, /模型已保留/);
 });
 
 await test('non-architectural tasks continue without a fabricated diagram', async () => {
+  const sequence = [];
   const job = await createJob({ prompt: '杯子', targets: ['autocad'], spatialDiagram: true }, {
-    spatialPlanner: async () => null,
-    planner: async input => { assert.equal(input.prompt, '杯子'); return { code: 'model code' }; },
+    spatialPlanner: async () => { sequence.push('spatial'); return null; },
+    planner: async input => { sequence.push('model'); assert.equal(input.prompt, '杯子'); return { code: 'model code' }; },
   });
+  assert.deepEqual(sequence, ['model', 'spatial']);
   assert.equal(job.spatial.status, 'not-applicable');
   assert.equal(job.status, 'planned');
 });

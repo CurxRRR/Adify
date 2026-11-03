@@ -40,7 +40,9 @@ export function readLlmConfig(environment = process.env) {
   return {
     apiKey,
     baseUrl,
-    model: values.LLM_MODEL_GENERAL?.trim() || 'gpt-6-astra',
+    // Modeling agents require the Responses API tool-calling contract. Keep
+    // their model independent from the general text/multimodal canvas model.
+    model: values.LLM_MODEL_AGENT?.trim() || values.LLM_MODEL_GENERAL?.trim() || 'gpt-6-astra',
     reasoningEffort: effort === 'off' ? 'low' : effort,
     maxRetries: String(values.LLM_MAX_RETRIES ?? '').trim() !== '' && Number.isFinite(parsedRetries) && parsedRetries >= 0 ? Math.min(Math.floor(parsedRetries), 5) : 2,
     requestTimeoutMs,

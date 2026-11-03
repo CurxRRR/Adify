@@ -37,9 +37,19 @@ type DesktopJobInput = {
   rhinoSession?: string;
   rhinoModelFile?: string;
   references?: DesktopModelingReference[];
+  platformPlan?: { summary?: string; workflow: { platformId: string; action: string; handoff?: string }[] };
+};
+
+type ModelingPlatformRecommendation = {
+  version: number;
+  summary: string;
+  requiresConfirmation: true;
+  recommendations: { id: string; name: string; priority: number; role: string; reason: string; executionMode: 'live' | 'plan-only'; state: 'connected' | 'offline' | 'setup'; detail: string }[];
+  workflow: { order: number; platformId: string; action: string; handoff: string }[];
 };
 
 type DesktopJob = {
+  agent?: { id: string; type: string; stage: string; phases?: string[]; plan?: unknown };
   spatial?: import('../lib/spatial-plan').SpatialState;
   id: string;
   requestId?: string;
@@ -53,6 +63,8 @@ type DesktopJob = {
   code?: string;
   model?: string;
   modelFile?: string;
+  modelFiles?: string[];
+  platformResults?: { target: string; status?: string; message?: string; modelFile?: string; executedCount?: number; objectIds?: string[] }[];
   objectCount?: number;
   layerCount?: number;
   opened?: boolean;
@@ -128,6 +140,7 @@ interface Window {
       mode: string;
       apps: DesktopAppStatus[];
     }>;
+    recommendPlatforms: (input: { prompt: string; designMode?: string; referenceCount?: number; preferredTargets?: string[] }) => Promise<ModelingPlatformRecommendation>;
     createJob: (input: DesktopJobInput) => Promise<DesktopJob>;
     cancelJob: (id: string) => Promise<{ cancelled: boolean }>;
     getJobs: (query?: { requestId: string; afterSequence?: number }) => Promise<{ jobs: DesktopJob[] }>;

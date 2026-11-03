@@ -14,7 +14,15 @@ async function endpointFor(t, handler) {
     handler(socket);
   });
   server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
+  try {
+    await once(server, 'listening');
+  } catch (error) {
+    if (error?.code === 'EPERM' || error?.code === 'EACCES') {
+      t.skip(`local TCP listeners are unavailable in this environment (${error.code})`);
+      return null;
+    }
+    throw error;
+  }
   t.after(async () => {
     for (const socket of sockets) socket.destroy();
     await new Promise(resolve => server.close(resolve));
@@ -203,6 +211,7 @@ void test('Blender handles fragmented UTF-8 responses and removes completed-call
     socket.write(response.subarray(0, split));
     setImmediate(() => socket.end(response.subarray(split)));
   }));
+  if (!endpoint) return;
   const result = await sendBlenderCommand(endpoint, 'get_document_summary', {}, { timeout: 2000, signal: controller.signal });
   assert.deepEqual(result, { result: { name: '模型', object_count: 1 } });
   assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
@@ -215,6 +224,7 @@ void test('Blender cancellation closes an active socket and detaches its signal 
     socket.once('data', () => received.resolve());
     socket.once('close', () => closed.resolve());
   });
+  if (!endpoint) return;
   const controller = new AbortController();
   const call = sendBlenderCommand(endpoint, 'create_object', {}, { timeout: 2000, signal: controller.signal });
   await received.promise;
@@ -231,6 +241,7 @@ void test('Blender enforces a total deadline even while incomplete data keeps ar
     const timer = setInterval(() => { chunks++; socket.write(' '); }, 10);
     socket.once('close', () => clearInterval(timer));
   }));
+  if (!endpoint) return;
   await assert.rejects(sendBlenderCommand(endpoint, 'get_document_summary', {}, 150), /timed out; outcome unknown/);
   assert.ok(chunks > 1, 'the peer sent data during the deadline');
 });
@@ -247,6 +258,7 @@ void test('Blender rejects pre-cancelled and unserializable requests before conn
 
 void test('Blender rejects invalid response envelopes instead of reporting empty success', async t => {
   const endpoint = await endpointFor(t, socket => socket.once('data', () => socket.end('null\n')));
+  if (!endpoint) return;
   await assert.rejects(sendBlenderCommand(endpoint, 'get_document_summary', {}, 2000), /Invalid Blender response/);
 });
 
@@ -258,6 +270,7 @@ void test('MCP cancellation reaches the Blender socket and prevents later queued
     socket.once('data', bytes => { commands.push(JSON.parse(bytes.toString()).name); received.resolve(); });
     socket.once('close', () => closed.resolve());
   });
+  if (!endpoint) return;
   const controller = new AbortController();
   const mcp = await connectBlenderMcp(endpoint, { signal: controller.signal });
   t.after(() => mcp.close());

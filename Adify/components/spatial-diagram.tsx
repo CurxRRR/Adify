@@ -29,6 +29,7 @@ export function SpatialDiagram({ state, enabled, onEnabledChange, busy, language
   const px = (x: number) => 30 + (400 - width * scale) / 2 + (x - minX) * scale;
   const py = (y: number) => 25 + (205 - depth * scale) / 2 + (minY + depth - y) * scale;
   const message = previewOnly ? (zh ? '只读模型预览：几何关系图保留在原会话中' : 'Return to the conversation to see its spatial plan')
+    : state?.status === 'pending' ? (zh ? '等待模型完成后生成几何关系与功能块…' : 'Waiting for the model before generating geometry and functional blocks…')
     : state?.status === 'planning' ? (zh ? '正在规划几何形态与功能块…' : 'Planning geometry and functional blocks…')
     : state?.status === 'error' ? state.message
     : state?.status === 'not-applicable' ? (zh ? '本次任务不涉及建筑空间' : 'This task does not involve architectural spaces')
@@ -44,7 +45,7 @@ export function SpatialDiagram({ state, enabled, onEnabledChange, busy, language
       </button>}
       <label className="flex items-center gap-1.5 text-[var(--muted-text)]">
         <input type="checkbox" checked={enabled} disabled={busy || previewOnly} onChange={e => onEnabledChange(e.target.checked)} className="accent-[#b8cd71]" />
-        {zh ? '生成时约束' : 'Constrain generation'}
+        {zh ? '模型后生成' : 'Generate after model'}
       </label>
     </div>
     {embedded || !collapsed ? <div data-canvas-scroll className={`${embedded ? 'min-h-0 flex-1' : plan ? 'h-[min(340px,42vh)]' : 'h-28'} overflow-auto border-t border-[var(--line)]`}>
@@ -89,7 +90,7 @@ export function SpatialDiagram({ state, enabled, onEnabledChange, busy, language
             <ul className="mt-1 space-y-1">{plan.relations.filter(r => selected ? r.from === selected.id || r.to === selected.id : blocks.some(b => b.id === r.from || b.id === r.to)).map((r, i) => <li key={i}>{plan.blocks.find(b => b.id === r.from)?.name} ↔ {plan.blocks.find(b => b.id === r.to)?.name} · {r.label}</li>)}</ul>
           </div>
         </div>
-        <p className="border-t border-[var(--line)] px-3 py-2 text-[10px] text-[var(--muted-text)]">{zh ? '概念空间约束图 · 尚未经最终模型反向校验。点击功能块查看尺寸与关系。' : 'Conceptual constraints · Not verified against final geometry. Select a block for details.'}</p>
+        <p className="border-t border-[var(--line)] px-3 py-2 text-[10px] text-[var(--muted-text)]">{zh ? '模型完成后生成的概念空间约束图 · 尚未从最终几何反向测量。点击功能块查看尺寸与关系。' : 'Conceptual constraints generated after modeling · Not reverse-measured from final geometry. Select a block for details.'}</p>
       </>}
     </div> : null}
   </section>;

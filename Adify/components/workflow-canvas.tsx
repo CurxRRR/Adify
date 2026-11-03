@@ -29,6 +29,7 @@ type Props = {
 
 export function WorkflowCanvas({ spatialDiagram, sessionId, language, messages, modelName, target, status, trace, children, onExpand, designMode, designPreset, readOnly }: Props) {
   const zh = language === 'zh';
+  const hasSpatial = Boolean(spatialDiagram);
   const host = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
   const mediaInput = useRef<HTMLInputElement>(null);
@@ -88,12 +89,12 @@ export function WorkflowCanvas({ spatialDiagram, sessionId, language, messages, 
   const modelPoint = point('model');
   const spatialPoint = point('spatial');
   const contentSize = (card: CanvasContent) => card.kind === 'image' && card.imageUrl ? canvasImageSize(card) : { width: 410, height: 580 };
-  const connectionNodes = [...nodes.map(node => ({ id: node.id, title: node.text.slice(0, 36), ...point(node.id), width: 410, height: 190 })), { id: 'model', title: modelName || (zh ? '模型视图集合' : 'Model views'), ...modelPoint, ...layout.modelSize }, { id: 'spatial', title: zh ? '几何关系 · 功能块' : 'Geometry · Functions', ...spatialPoint, ...layout.spatialSize }, ...content.cards.map(card => ({ id: card.id, title: card.title, ...point(card.id), ...contentSize(card) }))];
+  const connectionNodes = [...nodes.map(node => ({ id: node.id, title: node.text.slice(0, 36), ...point(node.id), width: 410, height: 190 })), { id: 'model', title: modelName || (zh ? '模型视图集合' : 'Model views'), ...modelPoint, ...layout.modelSize }, ...(hasSpatial ? [{ id: 'spatial', title: zh ? '几何关系 · 功能块' : 'Geometry · Functions', ...spatialPoint, ...layout.spatialSize }] : []), ...content.cards.map(card => ({ id: card.id, title: card.title, ...point(card.id), ...contentSize(card) }))];
   const connections: CanvasConnection[] = [...nodes.map((node, index) => {
     const last = index === nodes.length - 1;
     const targetId = last ? 'model' : nodes[index + 1].id;
     return { id: JSON.stringify([node.id, targetId]), source: node.id, target: targetId, from: last ? 'bottom' as const : 'right' as const, to: last ? 'top' as const : 'left' as const };
-  }), { id: JSON.stringify(['spatial', 'model']), source: 'spatial', target: 'model', from: 'left', to: 'right' }, ...content.cards.flatMap(card => card.sourceIds.filter(id => content.cards.some(source => source.id === id)).map(source => ({ id: JSON.stringify([source, card.id]), source, target: card.id, from: 'right' as const, to: 'left' as const, content: true })))];
+  }), ...(hasSpatial ? [{ id: JSON.stringify(['spatial', 'model']), source: 'spatial', target: 'model', from: 'left' as const, to: 'right' as const }] : []), ...content.cards.flatMap(card => card.sourceIds.filter(id => content.cards.some(source => source.id === id)).map(source => ({ id: JSON.stringify([source, card.id]), source, target: card.id, from: 'right' as const, to: 'left' as const, content: true })))];
   const changeAnchor = useCallback((id: string, endpoint: 'source' | 'target', anchor?: CanvasAnchor) => {
     setLayout(current => {
       const anchors = { ...current.anchors }, pair = { ...anchors[id] };
@@ -120,7 +121,7 @@ export function WorkflowCanvas({ spatialDiagram, sessionId, language, messages, 
       const at = point(id), sourceCard = content.cards.find(item => item.id === id);
       return { ...at, x: at.x + (sourceCard ? contentSize(sourceCard).width : 410) };
     }).reduce((right, next) => next.x > right.x ? next : right) : undefined;
-    const position = source ? { x: source.x + 60, y: source.y } : { x: Math.max(480, modelPoint.x + layout.modelSize.width + 80, spatialPoint.x + layout.spatialSize.width + 80) + (content.cards.length + offset) * 460, y: 0 };
+    const position = source ? { x: source.x + 60, y: source.y } : { x: Math.max(480, modelPoint.x + layout.modelSize.width + 80, ...(hasSpatial ? [spatialPoint.x + layout.spatialSize.width + 80] : [])) + (content.cards.length + offset) * 460, y: 0 };
     while (connectionNodes.some(existing => { const next = contentSize(card); return position.x < existing.x + existing.width + 20 && position.x + next.width + 20 > existing.x && position.y < existing.y + existing.height + 80 && position.y + next.height + 80 > existing.y; })) position.y += 660;
     setLayout(current => ({ ...current, positions: { ...current.positions, [card.id]: position }, viewport: { zoom: 0.85, x: ((bounds?.width || 800) - contentSize(card).width * 0.85) / 2 - position.x * 0.85, y: 180 - position.y * 0.85 } }));
   };
@@ -200,7 +201,7 @@ export function WorkflowCanvas({ spatialDiagram, sessionId, language, messages, 
   const fit = () => {
     const bounds = host.current?.getBoundingClientRect();
     if (!bounds) return;
-    const positions = [...nodes.map(node => ({ ...point(node.id), width: 410, height: 190 })), { ...modelPoint, ...layout.modelSize }, { ...spatialPoint, ...layout.spatialSize }, ...content.cards.map(card => {
+    const positions = [...nodes.map(node => ({ ...point(node.id), width: 410, height: 190 })), { ...modelPoint, ...layout.modelSize }, ...(hasSpatial ? [{ ...spatialPoint, ...layout.spatialSize }] : []), ...content.cards.map(card => {
       const position = point(card.id), size = contentSize(card);
       const toolsHeight = host.current?.querySelector<HTMLElement>(`[data-content-id="${card.id}"] .canvas-image-tools`)?.offsetHeight || 0;
       const above = toolsHeight ? toolsHeight + 10 : 0;
@@ -266,11 +267,11 @@ export function WorkflowCanvas({ spatialDiagram, sessionId, language, messages, 
         <div className="canvas-card-footer canvas-model-caption"><div className="canvas-model-title" title={modelName}>{header('model', `${zh ? '模型视图集合' : 'Model views'}${modelName ? ` · ${modelName}` : ''}`, <Cuboid size={13} />)}</div><span className="flex shrink-0 items-center gap-1.5"><i className={`size-1.5 rounded-full ${status === 'error' ? 'bg-[var(--danger)]' : 'bg-[var(--primary)]'}`} />{statusLabel}</span><button onClick={onExpand} className="flex shrink-0 items-center gap-1.5" aria-label={zh ? '展开模型视图' : 'Expand model view'}><Maximize2 size={12} />{zh ? '展开' : 'Expand'}</button></div>
         {resizeHandle('model')}
       </CanvasCard>
-      <CanvasCard id="spatial" editing={editingCard === 'spatial'} zh={zh} onBegin={begin} onEdit={edit} onMoveKey={moveKey} kind="spatial" title={zh ? '几何关系 · 功能块' : 'Geometry · Functions'} className="canvas-card canvas-spatial" style={{ left: spatialPoint.x, top: spatialPoint.y, ...layout.spatialSize }}>
+      {hasSpatial ? <CanvasCard id="spatial" editing={editingCard === 'spatial'} zh={zh} onBegin={begin} onEdit={edit} onMoveKey={moveKey} kind="spatial" title={zh ? '几何关系 · 功能块' : 'Geometry · Functions'} className="canvas-card canvas-spatial" style={{ left: spatialPoint.x, top: spatialPoint.y, ...layout.spatialSize }}>
         <div className="canvas-spatial-body" data-canvas-scroll>{spatialDiagram}</div>
         <div className="canvas-card-footer canvas-spatial-caption">{header('spatial', zh ? '几何关系 · 功能块' : 'Geometry · Functions', <LayoutTemplate size={13} />)}</div>
         {resizeHandle('spatial')}
-      </CanvasCard>
+      </CanvasCard> : null}
       {content.cards.map(card => <CanvasCard key={card.id} id={card.id} editing={editingCard === card.id} zh={zh} onBegin={begin} onEdit={edit} onMoveKey={moveKey} kind={card.kind} title={card.title} contentId={card.id} className={`canvas-card canvas-content-card ${card.kind === 'image' && card.imageUrl ? 'canvas-image-node' : ''} ${content.selected.includes(card.id) ? 'is-selected' : ''}`} style={{ left: point(card.id).x, top: point(card.id).y, width: contentSize(card).width }}>
         <fieldset disabled={readOnly}>
           <CanvasContentCard ref={editingCard === card.id ? activeContentEditor : undefined} card={card} zh={zh} header={header} selected={content.selected.includes(card.id)} busy={Boolean(content.running[card.id])} error={content.cardErrors[card.id]} capabilities={content.capabilities} onChange={patch => content.update(card.id, patch)} onToggle={() => content.toggle(card.id)} onRemove={() => { leaveEditing(); content.remove(card.id); }} onRun={() => void content.run(card.id)} onStop={() => void content.stop(card.id)} onAnalyze={() => draft('understand', [card.id])} onUseSelection={() => content.update(card.id, { sourceIds: content.selected.filter(id => id !== card.id) })} onReveal={reveal} />
