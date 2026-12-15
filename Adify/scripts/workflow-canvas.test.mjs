@@ -1,6 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_CANVAS, readCanvasLayout, zoomAt, anchorPoint, nearestAnchor } from '../lib/workflow-canvas.ts';
+import { canvasMenuPlacement, canvasMenuSector } from '../lib/canvas-menu.ts';
+
+await test('radial menu and action list remain inside narrow canvases and every screen corner', () => {
+  for (const bounds of [{ width: 824, height: 944 }, { width: 600, height: 500 }, { width: 300, height: 420 }, { width: 240, height: 220 }]) {
+    for (const x of [0, bounds.width / 2, bounds.width]) for (const y of [0, bounds.height / 2, bounds.height]) {
+      const { ring, list, overlay } = canvasMenuPlacement({ x, y }, bounds);
+      for (const rect of [{ ...ring, width: ring.size, height: ring.size }, list]) {
+        assert.ok(rect.x >= 12 && rect.y >= 12);
+        assert.ok(rect.x + rect.width <= bounds.width - 12);
+        assert.ok(rect.y + rect.height <= bounds.height - 12);
+      }
+      if (!overlay) assert.ok(list.x >= ring.x + ring.size + 12 || list.x + list.width + 12 <= ring.x);
+    }
+  }
+  const sectors = Array.from({ length: 5 }, (_, index) => canvasMenuSector(index, 5));
+  assert.equal(new Set(sectors.map(sector => sector.path)).size, 5);
+  assert.ok(sectors.every(sector => Number.isFinite(sector.label.x) && Number.isFinite(sector.label.y) && !sector.path.includes('NaN')));
+});
 
 await test('canvas zoom stays anchored at the cursor and clamps at both limits', () => {
   const view = { x: -150, y: 80, zoom: 0.75 };

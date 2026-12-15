@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createJob } from './server.mjs';
-import { designModes, designModePrompt, resolveDesignPreset, readDesignPresetOverrides } from './design-modes.mjs';
+import { availableDesignModes, designModes, designModePrompt, resolveDesignPreset, readDesignPresetOverrides } from './design-modes.mjs';
 
 await test('design context reaches the modeling planner while the original user prompt remains intact', async () => {
   for (const mode of designModes) {
@@ -30,9 +30,10 @@ await test('deduplication distinguishes design modes under the same request ID',
   await assert.rejects(createJob({ ...input, designPreset: { units: 'cm' } }, options), /不能用于不同指令/);
 });
 
-await test('seven distinct mode defaults support isolated overrides and reject unsupported preset data', () => {
-  assert.equal(designModes.length, 7);
-  assert.equal(new Set(designModes.map(mode => mode.geometry)).size, 7);
+await test('mode defaults preserve legacy projects while the menu offers interface, architecture, game and wearable design', () => {
+  assert.deepEqual(availableDesignModes.map(mode => mode.id), ['interface', 'architecture', 'game', 'wearable']);
+  assert.equal(designModes.length, 8);
+  assert.equal(new Set(designModes.map(mode => mode.geometry)).size, 8);
   assert.equal(resolveDesignPreset('architecture').geometry, 'Axis-based building drawings');
   assert.equal(resolveDesignPreset('game').units, 'm');
   assert.equal(resolveDesignPreset('fashion').units, 'cm');
@@ -45,6 +46,14 @@ await test('seven distinct mode defaults support isolated overrides and reject u
   for (const invalid of [{ units: 'inches' }, { detail: 'unknown' }, { workflow: 'run arbitrary script' }, null, []]) assert.throws(() => resolveDesignPreset('wearable', invalid), /Invalid design preset/);
   assert.throws(() => resolveDesignPreset(undefined, { units: 'mm' }), /requires a design mode/);
   assert.deepEqual(readDesignPresetOverrides({ units: 'mm', symmetry: 'invalid', workflow: 'untrusted' }), { units: 'mm' });
+});
+
+await test('interface prompts use UI priorities without modeling presets', () => {
+  const prompt = designModePrompt('Design a settings screen', 'interface');
+  assert.match(prompt, /2D user interface/);
+  for (const field of ['UI elements', 'UI layout', 'UI purpose', 'UI style']) assert.ok(prompt.includes(field));
+  assert.doesNotMatch(prompt, /Default working units|Geometry preference|Symmetry:|BRep|Blender/);
+  assert.ok(prompt.endsWith('Design a settings screen'));
 });
 
 await test('custom presets reach each real modeling adapter with explicit native-unit conversion', async () => {

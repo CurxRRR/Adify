@@ -1,48 +1,46 @@
-# sarva-bhava
+# Adify · 万物生 Sarva Bhava
 
-**sarva-bhava · 万物生**
+Adify 是用于整理设计参考和编辑模型的本地桌面应用。可以在画布上连接文字、图像和视频帧，也可以将模型卡片切换到自由视角与四视图。当前界面提供 Interface Design、Architecture Design、Game Design 和 Wearable Design 四种模式。
 
-“万物生”是整个项目的理念，意为万物生长。sarva-bhava 旨在连接不同的形态，让语言、图像、几何、空间与运动相互启发、转化和组合，创造更多形态。
+## 快速开始
 
-**Adify 是 sarva-bhava 的交互实体**，承载人与这一创造过程的对话。它目前以本地 AI 建模桌面应用的形式运行，通过自然语言和图像参考驱动 Rhino / Blender，管理模型资产并同步几何预览，让生成的形态可以被观察、修改并继续生长。
+建议使用 Node.js 24 和 npm。请在仓库根目录进入 Adify 子目录。
 
-项目理念、各模块的关系与后续方向见 [INTRO](INTRO.md)。
-
-目前仅连接 **Blender 和 Rhino**。后续计划陆续连接 **3ds Max、AutoCAD、Unreal Engine、Unity** 等软件与引擎，持续扩展形态之间的连接。
-
-Adify 同时提供 **创作画布** 与独立的 **BRep 精确建模**：指令连接模型视图卡片，卡片包含左侧自由视角与右侧田字形四视图，可调整比例、尺寸和折叠状态；可通过 USD BRep 内核直接生成、修改和保存实体。使用方式见 [画布与 BRep 说明](Adify/README.md#创作画布)。
-
-## 工作区结构
-
-| 目录 | 内容 |
-| --- | --- |
-| `Adify/` | sarva-bhava 的交互实体；包含 Electron + React/TypeScript 桌面应用、建模代理及本机桥接 |
-| `rhinomcp/` | Rhino Python MCP 服务、C# 插件和建模评估实验（基于 jingcheng-chen/rhinomcp，含本地修改） |
-| `blender-mcp-main/` | 独立上游 Blender MCP 项目（基于 ahujasid/blender-mcp）；Adify 使用自己的 Blender 运行时 |
-| `usd-brep/` | USD BRep 源码与接口文档，以 Git 子模块固定上游版本；Adify 已通过独立 Python 运行时接入其 SMLib 实体建模能力 |
-| `models-examples/` | 随仓库保存的示例模型，可从 Adify 导入 |
-| `models/` | 源码模式默认本地模型库，运行时创建，git 忽略 |
-| `memo/` | 历史方案与后续功能规划 |
-
-## 启动
-
-首次克隆或拉取本次更新后，在仓库根目录初始化 USD BRep 子模块：
-
-```sh
-git submodule update --init --recursive
-```
-
-需要 Node.js >=22.13，在 `Adify/` 执行：
-
-```sh
+~~~sh
+cd Adify
 npm ci
 npm run electron:dev
-```
+~~~
 
-将根目录 `.env.example` 复制为 `.env.local` 并填写 AI 配置；配置文件已被 git 忽略。Rhino / Blender 需单独安装，Rhino 还需安装 Python 服务和 C# 插件。
+Windows PowerShell 若限制脚本执行，可使用 `npm.cmd`。首次安装和启动需要联网下载 Electron、依赖与手势识别模型。预览所需的 rhino3dm 文件从已安装的 npm 包准备。启动后可直接浏览画布和管理模型，不配置 AI 也可使用这些功能。
 
-完整的 **macOS / Windows 安装、配置路径、打包与验证说明**见 [Adify/README.md](Adify/README.md)。
+## 按需启用
 
-2026-10-06 已在 Apple Silicon Mac 完成 Blender 与 Rhino 真实建模、预览和保存联调，全项目 lint 与类型检查通过；详细验证范围和复现命令见上述文档。
+| 功能 | 准备方式 |
+| --- | --- |
+| 图文生成与辅助建模 | 将仓库根目录的 `.env.example` 复制为 `.env.local`，填写服务地址、密钥和模型。发送指令前确认相关文字、图片或视频帧允许交给该服务。 |
+| Blender | 安装本地 Blender，必要时指定 `BLENDER_EXE`。应用自带桥接脚本。 |
+| Rhino | 安装 Rhino，准备 rhinomcp/server 的 Python 服务与 rhinomcp/plugin 的 C# 插件。详见[安装说明](Adify/README.md)。 |
+| 精确实体建模 | 安装 uv 后在 Adify/ 运行 `npm run brep:setup`，再运行 `npm run brep:check`。内核作为 Python 依赖安装。 |
+| 摄像头手势 | 参阅[手势控制](Adify/GESTURES.md)。 |
 
-当前外部软件执行链路覆盖 Blender / Rhino，并新增独立 BRep 建模链路；现有 AutoCAD / SolidWorks 功能仅生成方案，尚未接入软件执行。Bongo 控制与统一参数化特征重建仍为后续方向。具体实现范围见 [Adify 当前能力与边界](Adify/README.md#当前能力与边界)。
+模型保存在源码仓库根目录的 `models/`，桌面会话使用系统应用数据目录下的 `Adify Workspace`。开始建模前请备份重要工程，优先在副本上验证操作。AutoCAD 和 SolidWorks 目前只输出方案。
+
+## 开发与测试
+
+在 Adify/ 下运行以下命令。
+
+~~~sh
+npm test
+npm run lint
+npx tsc --noEmit
+npm run electron:renderer
+npm run electron:smoke
+npm run interface:check
+~~~
+
+准备好 BRep 环境后可追加 `npm run canvas:check`。完整操作见[桌面应用手册](Adify/README.md)。部分带 live 的脚本会启动本机软件或调用外部服务，运行前请阅读脚本说明。
+
+## 授权状态
+
+自有代码的许可证尚待确定。保留了 RhinoMCP 的上游许可证，详见[第三方组件说明](THIRD_PARTY.md)。

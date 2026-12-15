@@ -1,11 +1,19 @@
+import type { InterfaceSettings, InterfaceTaskType } from './interface-design';
+
 export type CanvasContent = {
   id: string; kind: 'image' | 'video' | 'text'; title: string;
   prompt: string; text?: string; imageUrl?: string;
   frames?: DesktopModelingReference[];
-  sourceIds: string[]; operation?: 'text' | 'image' | 'understand';
+  sourceIds: string[]; operation?: 'text' | 'image' | 'understand' | 'model';
+  modelTarget?: 'brep' | 'blender' | 'rhino';
   model?: string; createdAt: string;
   imageDimensions?: { width: number; height: number };
   displayWidth?: number;
+  templateRole?: 'preview' | 'elements' | 'layout' | 'purpose' | 'style';
+  interfaceSettings?: InterfaceSettings;
+  interfaceSnapshot?: InterfaceSettings;
+  interfaceTask?: InterfaceTaskType;
+  interfaceWorkflowVersion?: 1;
 };
 export const MAX_CANVAS_CARDS = 60;
 
@@ -33,7 +41,8 @@ export function readCanvasContent(value: unknown): CanvasContent[] {
     Array.isArray(card.sourceIds) && card.sourceIds.every((id: unknown) => typeof id === 'string') &&
     (!card.imageUrl || /^data:image\/(png|jpeg|webp);base64,/.test(card.imageUrl)) &&
     (!card.frames || (Array.isArray(card.frames) && card.frames.length <= 16 && card.frames.every((frame: DesktopModelingReference) => frame?.kind === 'video_frame' && /^data:image\/(png|jpeg|webp);base64,/.test(frame.imageUrl))))
-  ).slice(0, MAX_CANVAS_CARDS);
+  // A full legacy UI canvas gains one card when its preview becomes a specification panel.
+  ).slice(0, MAX_CANVAS_CARDS + (value.some(card => card?.templateRole === 'preview' && card?.interfaceSettings?.version === 2) ? 1 : 0));
 }
 
 let database: Promise<IDBDatabase> | undefined;
@@ -74,3 +83,9 @@ async function bridge<T>(route: string, input?: unknown): Promise<T> {
 export const getCanvasCapabilities = () => window.modelingDesktop?.getCanvasCapabilities() ?? bridge<CanvasCapabilities>('capabilities');
 export const generateCanvas = (input: CanvasGenerationInput) => window.modelingDesktop?.generateCanvas(input) ?? bridge<CanvasGenerationResult>('generate', input);
 export const cancelCanvas = (requestId: string) => window.modelingDesktop?.cancelCanvas(requestId) ?? bridge<{ cancelled: boolean }>('cancel', { requestId });
+
+const JOBS_API = 'http://127.0.0.1:8765/api/jobs';
+export const getCanvasJobs = (query: { requestId: string; afterSequence?: number }): Promise<{ jobs: DesktopJob[] }> =>
+  window.modelingDesktop?.getJobs(query) ?? fetch(`${JOBS_API}?requestId=${encodeURIComponent(query.requestId)}&afterSequence=${Number(query.afterSequence) || 0}`, { signal: AbortSignal.timeout(5000) }).then(response => response.json()) as Promise<{ jobs: DesktopJob[] }>;
+export const cancelCanvasJob = (id: string): Promise<{ cancelled: boolean }> =>
+  window.modelingDesktop?.cancelJob(id) ?? fetch(`${JOBS_API}/${encodeURIComponent(id)}/cancel`, { method: 'POST', signal: AbortSignal.timeout(5000) }).then(response => response.json()) as Promise<{ cancelled: boolean }>;

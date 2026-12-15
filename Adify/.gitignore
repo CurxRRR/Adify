@@ -45,3 +45,6 @@ tsconfig.tsbuildinfo
 # Electron local artifacts
 /electron-v*-win32-*.zip
 /*-server.*.log
+
+/public/rhino3dm/
+/.openai/

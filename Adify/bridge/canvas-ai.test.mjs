@@ -58,6 +58,31 @@ await test('image generation uses the configured Images endpoint and base64, wit
   assert.equal(result.imageUrl, image.imageUrl);
 });
 
+await test('image generation can use the native Gemini generateContent protocol and inline image parts', async () => {
+  const gemini = { ...environment, IMAGE_API_PROTOCOL: 'gemini', IMAGE_GEMINI_GENERATE_URL: 'https://example.invalid/v1beta/models/gemini-3.1-flash-image:generateContent', IMAGE_MODEL: 'gemini-3.1-flash-image', IMAGE_SIZE: '1792x1024' };
+  const config = readCanvasConfig('image', gemini);
+  assert.equal(config.protocol, 'gemini');
+  assert.equal(config.aspectRatio, '16:9');
+  const calls = [];
+  const result = await generateCanvasContent({ kind: 'image', prompt: 'A clasp concept' }, { environment: gemini, request: async (url, options) => {
+    const body = JSON.parse(options.body); calls.push({ url, body });
+    return Response.json({ candidates: [{ content: { parts: [{ text: 'Done' }, { inlineData: { mimeType: 'image/png', data: png } }] } }] });
+  } });
+  assert.ok(calls[0].url.endsWith(':generateContent'));
+  assert.deepEqual(calls[0].body.generationConfig.responseModalities, ['TEXT', 'IMAGE']);
+  assert.equal(calls[0].body.generationConfig.imageConfig.aspectRatio, '16:9');
+  assert.equal(result.imageUrl, image.imageUrl);
+  assert.equal(result.model, 'gemini-3.1-flash-image');
+});
+
+await test('Gemini image generation surfaces policy blocks, missing images and missing endpoint configuration', async () => {
+  const gemini = { ...environment, IMAGE_API_PROTOCOL: 'gemini', IMAGE_GEMINI_GENERATE_URL: 'https://example.invalid/v1beta/models/gemini-3.1-flash-image:generateContent', IMAGE_MODEL: 'gemini-3.1-flash-image' };
+  assert.throws(() => readCanvasConfig('image', { ...environment, IMAGE_API_PROTOCOL: 'gemini' }), /IMAGE_GEMINI_GENERATE_URL/);
+  await assert.rejects(generateCanvasContent({ kind: 'image', prompt: 'test' }, { environment: gemini, request: async () => Response.json({ promptFeedback: { blockReason: 'SAFETY' } }) }), /Blocked by model policy/);
+  await assert.rejects(generateCanvasContent({ kind: 'image', prompt: 'test' }, { environment: gemini, request: async () => Response.json({ candidates: [{ content: { parts: [{ text: 'No image' }] } }] }) }), /Gemini returned no image/);
+  await assert.rejects(generateCanvasContent({ kind: 'image', prompt: 'test' }, { environment: gemini, request: async () => Response.json({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/gif', data: png } }] } }] }) }), /Unsupported image format/);
+});
+
 await test('errors, unsupported image responses and invalid inputs fail without exposing provider response bodies', async () => {
   let requests = 0;
   await assert.rejects(generateCanvasContent({ kind: 'image', prompt: 'test' }, { environment, request: async () => { requests++; return new Response('test-secret', { status: 401 }); } }), error => /HTTP 401/.test(error.message) && !error.message.includes('test-secret'));
@@ -76,6 +101,27 @@ await test('Responses protocol can be selected explicitly for a compatible text/
     return Response.json({ status: 'completed', output: [{ content: [{ type: 'output_text', text: 'A pale form.' }] }] });
   } });
   assert.match(result.text, /A pale form/);
+});
+
+await test('UI reviews and revision analysis receive suite specifications and distinguish style from original content', async () => {
+  const sourceText = 'UI suite: 山河入卷\nUI layout: Desktop, 1920 × 1080 px\nUI style: ink landscape';
+  const references = [{ ...image, intent: 'all', name: 'Original screen' }, { ...image, intent: 'material', name: 'Style reference' }];
+  const calls = [];
+  const request = async (_url, options) => {
+    const body = JSON.parse(options.body); calls.push(body);
+    return body.model === 'image-model' ? Response.json({ data: [{ b64_json: png }] }) : reply('The original has a left task panel.');
+  };
+  await generateCanvasContent({ kind: 'understand', prompt: 'Review against the suite', references, sourceText, designMode: 'interface' }, { environment, request });
+  assert.match(calls[0].messages[1].content[0].text, /山河入卷/);
+  assert.match(calls[0].messages[1].content[0].text, /1920 × 1080/);
+  await generateCanvasContent({ kind: 'image', prompt: 'Move the task panel right', references, sourceText, designMode: 'interface' }, { environment, request });
+  const analysis = calls[1].messages[1].content;
+  assert.match(analysis[0].text, /purpose: material are style references only/);
+  assert.match(analysis[0].text, /purpose: all are original content references/);
+  assert.match(analysis[0].text, /ink landscape/);
+  assert.match(analysis[1].text, /Original screen; purpose: all/);
+  assert.match(analysis[3].text, /Style reference; purpose: material/);
+  assert.match(calls[2].prompt, /original has a left task panel/);
 });
 
 await test('canvas requests deduplicate and cancellation cannot return a late success', async () => {

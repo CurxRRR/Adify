@@ -1,4 +1,6 @@
 export const designModes = [
+  { id: 'interface', label: 'Interface Design', units: 'px', detail: 'balanced', symmetry: 'none', geometry: '2D interface', focus: ['UI elements', 'UI layout', 'UI purpose', 'UI style'],
+    workflow: 'Define the UI elements, layout, purpose and visual style. Create a flat, front-facing interface with clear hierarchy, readable typography and consistent spacing. Use the creation canvas for screen designs and reference images.' },
   { id: 'architecture', label: 'Architecture Design', units: 'm', detail: 'detailed', symmetry: 'none', geometry: 'Axis-based building drawings', focus: ['Image evidence', 'Axis spacing', 'Wall and opening coordination'],
     workflow: 'For floor plans, recognize the source image first, establish orientation and scale evidence, then define axes and verified axis distances before drawing wall faces, doors and windows. Mark unreadable dimensions for review instead of inventing precision.' },
   { id: 'game', label: 'Game Design', units: 'm', detail: 'blockout', symmetry: 'auto', geometry: 'Modular mesh', focus: ['Readable silhouette', 'Reusable modules', 'Real-time geometry'],
@@ -14,6 +16,10 @@ export const designModes = [
   { id: 'wearable', label: 'Wearable Design', units: 'mm', detail: 'detailed', symmetry: 'bilateral', geometry: 'Body-fit assembly', focus: ['Body fit & motion', 'Contact edges', 'Straps & fasteners'],
     workflow: 'Establish the body contact region and supplied measurements, then separate enclosure, support and fastening parts. Consider movement clearance, rounded contact edges and adjustable straps or closures. Identify assumed fit dimensions; do not claim verified comfort, fit or fabrication readiness.' },
 ];
+
+// Keep legacy definitions for saved projects; temporarily remove their menu entries.
+export const availableDesignModes = designModes.filter(mode => !['industrial', 'fashion', 'character', 'biological'].includes(mode.id));
+export const isAvailableDesignMode = value => availableDesignModes.some(mode => mode.id === value);
 
 export const designPresetOptions = {
   units: [{ value: 'mm', label: 'Millimeters (mm)' }, { value: 'cm', label: 'Centimeters (cm)' }, { value: 'm', label: 'Meters (m)' }],
@@ -45,6 +51,13 @@ export const isDesignMode = value => designModes.some(mode => mode.id === value)
 export function designModePrompt(prompt, id, overrides) {
   const preset = resolveDesignPreset(id, overrides);
   if (!preset) return prompt;
+  if (preset.id === 'interface') return `Design mode: Interface Design.
+Create a 2D user interface, using pixels for screen dimensions and spacing.
+Design priorities: UI elements; UI layout; UI purpose; UI style.
+Workflow: ${preset.workflow}
+Do not create 3D geometry, perspective renders, physical objects or CAD operations. Respect the user's explicit requirements and attached UI references.
+
+${prompt}`;
   const detail = { blockout: 'Establish the silhouette and primary forms; defer minor detail.', balanced: 'Include primary and secondary features without unnecessary micro-detail.', detailed: 'Include relevant edges, seams, joints and fine features while keeping the model editable.' };
   const symmetry = { auto: 'Follow the user or reference; infer symmetry only when appropriate.', bilateral: 'Prefer bilateral symmetry for unspecified forms.', radial: 'Prefer radial repetition for unspecified forms.', none: 'Do not impose symmetry.' };
   return `Design mode: ${preset.label}.

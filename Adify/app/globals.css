@@ -70,6 +70,7 @@
 .canvas-toolbar { position: absolute; z-index: 10; top: 12px; left: 16px; display: flex; align-items: center; gap: 20px; border: 1px solid var(--line); background: var(--panel); padding: 8px 10px; font-size: 10px; cursor: default; }
 .canvas-toolbar select { background: var(--panel); color: var(--muted-text); outline-color: var(--primary); max-width: 130px; }
 .canvas-toolbar button, .canvas-zoom button { display: grid; place-items: center; width: 22px; height: 22px; }
+.canvas-toolbar button.canvas-section-nav { display: flex; align-items: center; gap: 6px; width: auto; padding-inline: 6px; white-space: nowrap; }
 .canvas-toolbar button:hover, .canvas-zoom button:hover { background: var(--signal-soft); color: var(--signal); }
 .canvas-card { position: absolute; width: 410px; border: 1px solid var(--line); background: var(--panel); box-shadow: 0 8px 24px #00000018; cursor: default; }
 .canvas-card:focus-within { border-color: var(--primary); }
@@ -77,6 +78,18 @@
 .canvas-card-move-surface { position: absolute; inset: 0; z-index: 30; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: grab; touch-action: none; user-select: none; }
 .canvas-card-move-surface:active { cursor: grabbing; }
 .canvas-card-move-surface:focus-visible { outline: 1px solid var(--signal); outline-offset: 3px; }
+.canvas-ports { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+.canvas-port { position: absolute; width: 15px; height: 15px; padding: 0; border: 3px solid var(--panel); border-radius: 999px; background: var(--primary); box-shadow: 0 0 0 1px var(--line), 0 2px 6px #00000033; cursor: crosshair; pointer-events: auto; opacity: 0; transform: translate(-50%, -50%) scale(.5); transition: opacity .15s ease, transform .15s ease; }
+.canvas-port.is-visible, .canvas-port:focus-visible { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+.canvas-port:active { background: var(--signal); transform: translate(-50%, -50%) scale(1.2); }
+.canvas-wire { position: absolute; left: 0; top: 0; z-index: 5; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.canvas-wire path { fill: none; stroke: var(--signal); stroke-width: 2; stroke-dasharray: 7 5; }
+.canvas-wire circle { fill: var(--signal); }
+.canvas-wire-menu { position: absolute; z-index: 40; display: flex; flex-direction: column; gap: 2px; min-width: 172px; padding: 5px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); box-shadow: 0 12px 30px #00000038; cursor: default; }
+.canvas-wire-menu button { display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: 6px; font-size: 12px; text-align: left; white-space: nowrap; }
+.canvas-wire-menu button:hover, .canvas-wire-menu button:focus-visible { background: var(--signal-soft); color: var(--signal); outline: none; }
+.canvas-wire-menu button svg { flex-shrink: 0; color: var(--signal); }
+.canvas-model-target { min-width: 96px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--text); font-size: 11px; }
 .canvas-card[data-card-mode="edit"] { z-index: 3; border-color: var(--signal); }
 .canvas-card[data-card-mode="move"] .model-orbit-hint { display: none; }
 .canvas-command { height: 190px; display: flex; flex-direction: column; }
@@ -161,6 +174,95 @@
 .workflow-canvas button:disabled { opacity: .4; cursor: not-allowed; }
 .canvas-content-card.is-selected { border-color: var(--signal); box-shadow: 0 0 0 1px var(--signal-border); }
 .canvas-content-card fieldset { min-width: 0; }
+.interface-template-card .canvas-card-interior > fieldset { display: flex; height: 100%; flex-direction: column; }
+.interface-template-card[data-card-mode="edit"] { z-index: auto; border-color: var(--line); }
+.interface-template-card:focus-within { border-color: var(--signal); }
+.interface-card-head { display: flex; flex-shrink: 0; align-items: center; border-bottom: 1px solid var(--line); }
+.interface-card-head .canvas-card-header { flex: 1; min-width: 0; border-bottom: 0; }
+.interface-card-remove { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; flex-shrink: 0; border: 0; background: none; color: var(--muted-text); cursor: pointer; }
+.interface-card-remove:hover { color: var(--danger); }
+.interface-card-remove:disabled { opacity: .4; cursor: default; }
+.interface-section { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 12px; overflow: auto; padding: 16px; }
+.interface-section:disabled, .interface-spec-fields:disabled { opacity: .6; }
+.interface-check-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 8px; }
+.interface-check-grid label { display: flex; min-width: 0; align-items: center; gap: 7px; font-size: 12px; cursor: pointer; }
+.interface-check-grid input { width: 13px; height: 13px; flex-shrink: 0; accent-color: var(--primary); }
+.interface-input, .interface-section select, .interface-dimensions input, .interface-spec select { width: 100%; min-width: 0; height: 32px; border: 1px solid var(--line); padding: 5px 8px; background: var(--workspace); color: var(--text); font-size: 12px; outline-color: var(--signal); }
+.interface-input::placeholder, .interface-purpose::placeholder { color: var(--soft-text); }
+.interface-device { display: flex; gap: 8px; }
+.interface-device button { display: flex; flex: 1; align-items: center; justify-content: center; gap: 8px; height: 34px; border: 1px solid var(--line); color: var(--muted-text); font-size: 12px; }
+.interface-device button[aria-pressed="true"], .interface-mode-list button[aria-pressed="true"] { border-color: var(--signal); background: var(--signal-soft); color: var(--signal); }
+.interface-dimensions { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; }
+.interface-dimensions label, .interface-token-grid label { display: flex; min-width: 0; flex-direction: column; gap: 7px; }
+.interface-dimensions label > span, .interface-token-grid label > span { color: var(--muted-text); font-size: 11px; }
+.interface-purpose { flex: 1; min-height: 0; width: 100%; resize: none; border: 0; background: transparent; color: var(--text); font-size: 13px; line-height: 1.8; outline-color: var(--signal); }
+.interface-style-images { display: flex; height: 70px; flex-shrink: 0; gap: 8px; }
+.interface-style-images figure { position: relative; min-width: 0; flex: 1; max-width: 78px; border: 1px solid var(--line); background: var(--workspace); }
+.interface-style-images img { width: 100%; height: 100%; object-fit: cover; }
+.interface-style-images figure button { position: absolute; top: 2px; right: 2px; display: grid; place-items: center; width: 18px; height: 18px; background: #000b; color: white; }
+.interface-upload { display: flex; min-width: 70px; flex: 1; align-items: center; justify-content: center; flex-direction: column; gap: 6px; border: 1px dashed var(--line); color: var(--muted-text); font-size: 10px; }
+.interface-upload:disabled { display: none; }
+.interface-hint { color: var(--soft-text); font-size: 11px; line-height: 1.6; }
+.interface-spec { display: flex; min-height: 0; flex: 1; flex-direction: column; overflow-y: auto; padding: 20px; }
+.interface-spec-fields { display: flex; flex-direction: column; gap: 20px; }
+.interface-project { display: flex; flex-direction: column; gap: 10px; }
+.interface-project > span { color: var(--signal); font: 10px monospace; letter-spacing: .12em; }
+.interface-project input { width: 100%; padding: 0 0 8px; border-bottom: 1px solid var(--line); background: transparent; font-size: 20px; outline-color: var(--signal); }
+.interface-spec-summary { display: flex; justify-content: space-between; gap: 10px; color: var(--muted-text); font-size: 11px; }
+.interface-spec-summary > span { display: flex; align-items: center; gap: 6px; }
+.interface-spec-section { border-top: 1px solid var(--line); padding-top: 18px; }
+.interface-spec-section h3 { margin-bottom: 14px; font-size: 13px; font-weight: 500; }
+.interface-token-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.interface-color { display: flex; height: 32px; align-items: center; gap: 8px; border: 1px solid var(--line); padding: 4px 8px; background: var(--workspace); font: 11px monospace; }
+.interface-color input { width: 22px; height: 22px; border: 0; padding: 0; background: transparent; }
+.interface-mode-list { display: flex; flex-direction: column; gap: 6px; }
+.interface-mode-list button { height: 34px; border: 1px solid var(--line); padding: 0 12px; text-align: left; color: var(--muted-text); font-size: 12px; }
+.interface-variant-count { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: 12px; }
+.interface-variant-count select { width: 100px; }
+.interface-screen-list { grid-template-columns: 1fr 1fr; margin-top: 16px; }
+.interface-single-screen { margin-top: 12px; }
+.interface-prompt-preview { color: var(--muted-text); font-size: 11px; }
+.interface-prompt-preview summary { cursor: pointer; }
+.interface-prompt-preview pre { max-height: 140px; overflow-y: auto; margin-top: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.7 monospace; }
+.interface-spec-footer { display: flex; flex-direction: column; gap: 10px; margin-top: auto; padding-top: 20px; }
+.interface-generate { display: flex; min-height: 40px; align-items: center; justify-content: center; gap: 8px; background: var(--primary); color: var(--primary-foreground); font-size: 13px; }
+.interface-spec-footer output { font-size: 11px; color: var(--muted-text); }
+.interface-spec-footer .interface-batch-error { color: var(--danger); }
+.interface-show-results { border: 1px solid var(--line); padding: 8px; color: var(--signal); font-size: 11px; }
+.interface-style-notes { min-height: 48px; flex: 1; resize: none; line-height: 1.6; }
+.interface-task-body { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 10px; padding: 16px; overflow: auto; }
+.interface-task-meta { display: flex; align-items: center; justify-content: space-between; color: var(--muted-text); font-size: 10px; letter-spacing: .06em; }
+.interface-task-meta > span { padding: 3px 6px; background: var(--signal-soft); color: var(--signal); }
+.interface-task-meta > span[data-group="modify"] { background: var(--workspace); color: var(--muted-text); border: 1px solid var(--line); }
+.interface-task-link { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted-text); }
+.interface-task-source, .interface-task-instruction { display: flex; min-height: 0; flex-direction: column; gap: 6px; font-size: 11px; color: var(--muted-text); }
+.interface-task-source select { height: 30px; width: 100%; min-width: 0; border: 1px solid var(--line); background: var(--workspace); color: var(--text); padding: 4px 6px; }
+.interface-task-instruction { flex: 1; min-height: 90px; }
+.interface-task-instruction textarea { flex: 1; min-height: 60px; width: 100%; resize: none; border: 1px solid var(--line); background: var(--workspace); padding: 8px; color: var(--text); font-size: 12px; line-height: 1.7; }
+.interface-task-actions { display: flex; align-items: center; gap: 12px; font-size: 12px; }
+.interface-task-actions button { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.interface-task-run { min-height: 32px; flex: 1; padding: 6px 10px; background: var(--primary); color: var(--primary-foreground); }
+.interface-task-run:disabled { opacity: .4; cursor: not-allowed; }
+.interface-task-body > output { font-size: 11px; color: var(--muted-text); }
+.canvas-radial-menu { position: absolute; inset: 0; z-index: 30; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; cursor: default; background: #0002; }
+.canvas-radial-ring { position: absolute; width: 280px; height: 280px; transform-origin: top left; filter: drop-shadow(0 8px 24px #0008); }
+.canvas-radial-ring[aria-hidden="true"] { visibility: hidden; }
+.canvas-radial-category { position: absolute; inset: 0; width: 280px; height: 280px; background: var(--panel); color: var(--text); }
+.canvas-radial-category:hover, .canvas-radial-category:focus-visible, .canvas-radial-category[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); outline: none; }
+.canvas-radial-category > span { position: absolute; display: flex; align-items: center; flex-direction: column; gap: 6px; transform: translate(-50%, -50%); font-size: 12px; white-space: nowrap; }
+.canvas-radial-center { position: absolute; left: 86px; top: 86px; display: flex; width: 108px; height: 108px; align-items: center; justify-content: center; flex-direction: column; gap: 6px; border: 1px solid var(--line); border-radius: 50%; background: var(--panel); color: var(--muted-text); font-size: 11px; }
+.canvas-radial-center small { color: var(--soft-text); font: 10px monospace; }
+.canvas-radial-center:focus-visible { outline: 2px solid var(--signal); }
+.canvas-radial-list { position: absolute; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); background: var(--panel); box-shadow: 0 8px 28px #0005; }
+.canvas-radial-list-heading { display: flex; flex-shrink: 0; align-items: center; gap: 10px; height: 42px; padding: 8px; border-bottom: 1px solid var(--line); }
+.canvas-radial-list-heading > span { display: flex; flex: 1; align-items: center; gap: 8px; font-size: 12px; color: var(--signal); }
+.canvas-radial-list-heading > small { color: var(--soft-text); font: 10px monospace; }
+.canvas-radial-list-heading button { display: grid; width: 24px; height: 24px; place-items: center; color: var(--muted-text); }
+.canvas-radial-options { overflow-y: auto; padding: 5px; }
+.canvas-radial-options > button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 10px; text-align: left; color: var(--text); font-size: 12px; }
+.canvas-radial-options > button > span { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
+.canvas-radial-options small { color: var(--muted-text); font-size: 10px; line-height: 1.5; }
+.canvas-radial-options > button:hover:not(:disabled), .canvas-radial-options > button:focus-visible, .canvas-radial-list-heading button:focus-visible { background: var(--signal-soft); color: var(--signal); outline: 1px solid var(--signal-border); outline-offset: -1px; }
 .canvas-content-card input, .canvas-content-card textarea { accent-color: var(--primary); outline-color: var(--signal); }
 .canvas-content-actions { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 10px; color: var(--muted-text); }
 .canvas-content-actions label, .canvas-content-actions button { display: flex; gap: 5px; align-items: center; }

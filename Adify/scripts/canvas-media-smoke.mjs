@@ -115,6 +115,15 @@ export async function verifyCanvasMedia(window, output) {
     const source = [...document.querySelectorAll('[data-canvas-card="image"]')][0]; await edit(source); button(source,'理解','Understand').click(); await wait(100);
     const analysis = last('text'); await edit(analysis); analysis.querySelector('.canvas-run').click(); await wait(150);
     check(analysis.textContent.includes('Image observations'), 'Standalone image understanding works');
+    const generateSource = [...document.querySelectorAll('[data-canvas-card="image"]')][0];
+    const generateButton = button(generateSource, '生成', 'Generate');
+    check(generateButton, 'Toolbar 生成 button exists: ' + JSON.stringify([...generateSource.querySelectorAll('button')].map(item => item.textContent.trim())));
+    generateButton.click(); await wait(100);
+    const generated = last('image');
+    check(generated && generated !== generateSource, 'Toolbar 生成 creates a separate image draft card');
+    await prompt(generated, 'A rounded shell inspired by the reference.'); await wait(50); generated.querySelector('.canvas-run').click();
+    for (let i = 0; i < 100 && !generated.querySelector('img'); i++) await wait(30);
+    check(generated.querySelector('img')?.naturalWidth > 0, 'Toolbar 生成 runs with the image as reference');
     const canvas = document.createElement('canvas'); canvas.width=240; canvas.height=160; const ctx=canvas.getContext('2d');
     const stream = canvas.captureStream(10), chunks=[]; const recorder=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp8'});
     recorder.ondataavailable=event=>{if(event.data.size)chunks.push(event.data);};

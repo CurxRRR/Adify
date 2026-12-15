@@ -1,6 +1,13 @@
 import { cp, mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 
+// Use the pinned npm dependency for viewer binaries, in both desktop and web builds.
+const viewer = new URL('../public/rhino3dm/', import.meta.url);
+await mkdir(viewer, { recursive: true });
+for (const file of ['rhino3dm.js', 'rhino3dm.wasm']) {
+  await cp(new URL('../node_modules/rhino3dm/' + file, import.meta.url), new URL(file, viewer));
+}
+
 const directory = new URL('../public/gesture-runtime/', import.meta.url);
 await mkdir(directory, { recursive: true });
 const source = new URL('../node_modules/@mediapipe/tasks-vision/', import.meta.url);

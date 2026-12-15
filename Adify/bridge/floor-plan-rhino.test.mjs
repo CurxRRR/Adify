@@ -8,6 +8,7 @@ import { compileFloorPlan } from './floor-plan-geometry.mjs';
 import { floorPlanDrawingScript, runRhinoFloorPlan } from './floor-plan-rhino.mjs';
 import { runRhinoAgent } from './rhino-agent.mjs';
 
+const python = process.env.BREP_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 const prepared = () => compileFloorPlan(validateFloorPlanParameters(floorPlanFixture(), { requireEvidence: true }));
 const textResult = value => ({ content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: { result: value } });
 function fixture(overrides = {}) {
@@ -70,8 +71,8 @@ await test('an unknown write outcome is never replayed', async () => {
 await test('the fixed Python renderer executes and verifies points/dimensions in m, mm and inches', t => {
   for (const factor of [1, 1000, 1 / 0.0254]) {
     const code = floorPlanDrawingScript(prepared(), { namespace: 'TEST', units: factor, offset: [8, -2] });
-    const result = spawnSync('python3', [fileURLToPath(new URL('./fixtures/floor-plan-rhino-harness.py', import.meta.url))], { encoding: 'utf8', input: JSON.stringify({ code, factor }) });
-    if (result.error?.code === 'ENOENT') { t.skip('python3 unavailable'); return; }
+    const result = spawnSync(python, [fileURLToPath(new URL('./fixtures/floor-plan-rhino-harness.py', import.meta.url))], { encoding: 'utf8', input: JSON.stringify({ code, factor }) });
+    if (result.error?.code === 'ENOENT') { t.skip('Python unavailable'); return; }
     assert.equal(result.status, 0, result.stderr);
     const report = JSON.parse(result.stdout);
     assert.equal(report.verified, true);
@@ -84,8 +85,8 @@ await test('the fixed Python renderer executes and verifies points/dimensions in
 await test('the Python readback stops on altered geometry and on a changed document', t => {
   const code = floorPlanDrawingScript(prepared(), { namespace: 'TEST', units: 1 });
   for (const options of [{ distort: true }, { path: '/different-document.3dm' }, { factor: 1000 }]) {
-    const result = spawnSync('python3', [fileURLToPath(new URL('./fixtures/floor-plan-rhino-harness.py', import.meta.url))], { encoding: 'utf8', input: JSON.stringify({ code, ...options }) });
-    if (result.error?.code === 'ENOENT') { t.skip('python3 unavailable'); return; }
+    const result = spawnSync(python, [fileURLToPath(new URL('./fixtures/floor-plan-rhino-harness.py', import.meta.url))], { encoding: 'utf8', input: JSON.stringify({ code, ...options }) });
+    if (result.error?.code === 'ENOENT') { t.skip('Python unavailable'); return; }
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /readback differs|document changed|units changed/);
     assert.doesNotMatch(result.stdout, /"verified": true/);

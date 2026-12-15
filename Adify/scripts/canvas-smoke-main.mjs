@@ -10,6 +10,7 @@ import { installCanvasAiFixtures, verifyCanvasMedia } from './canvas-media-smoke
 import { verifyModelViews } from './model-views-smoke.mjs';
 import { spatialFixture, verifySpatialCanvas } from './spatial-canvas-smoke.mjs';
 import { verifyCanvasCardModes } from './canvas-card-modes-smoke.mjs';
+import { verifyCanvasPorts } from './canvas-port-smoke.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const output = path.join(root, 'outputs', `canvas-check-${Date.now()}`);
@@ -122,7 +123,7 @@ try {
     document.querySelector('button[aria-label="生成方式 BRep"]').click(); await wait(100);
     check(document.querySelector('[data-active-method="brep"]') && !document.querySelector('#other-generation-methods'), 'Selection promotes BRep and collapses other methods');
     const mode = document.querySelector('select[aria-label="Design mode"]');
-    check(['Game Design', 'Industrial Design', 'Fashion Design', 'Character Design', 'Biological Design', 'Wearable Design'].every(label => [...mode.options].some(option => option.text === label)), 'All six design modes use English labels');
+    check(JSON.stringify([...mode.options].filter(option => option.value).map(option => option.text)) === JSON.stringify(['Interface Design', 'Architecture Design', 'Game Design', 'Wearable Design']), 'Available design modes use English labels and hide deferred modes');
     check(!document.querySelector('button[aria-label="选择 BRep"]'), 'Canvas toolbar no longer selects modeling software');
     mode.value = 'wearable'; mode.dispatchEvent(new Event('change', { bubbles: true })); await wait(50);
     document.querySelector('button[aria-label="Design presets"]').click(); await wait(100);
@@ -282,9 +283,9 @@ try {
   if (continued.objects.length !== 1 || Math.min(...continued.objects[0].positions.filter((_, index) => index % 3 === 0)) < 9.99) throw new Error('Continuation did not modify the existing body');
   const spatialChecks = await verifySpatialCanvas(window, output);
   const viewChecks = [...spatialChecks, ...await verifyModelViews(window, output)];
-  const mediaChecks = [...await verifyCanvasMedia(window, output), ...await verifyCanvasCardModes(window, output)];
+  const mediaChecks = [...await verifyCanvasMedia(window, output), ...await verifyCanvasCardModes(window, output), ...await verifyCanvasPorts(window, output)];
   if (rendererErrors.length) throw new Error('Renderer reported errors');
-  const report = { ok: true, output, checks: ['asset manager leftmost', 'full-width active generation method and collapsible alternatives', 'asset hierarchy and source files', 'organization independent of keyword/condition filters', 'six design modes and persistent custom presets', 'UI submission → job → real BRep → native project → five views', 'command above model', 'straight/elbow/hidden links', 'keyboard and pointer card movement', 'background pan', 'zoom/fit', 'view toggle', 'layout persistence across reload', 'continue editing saved BRep through UI', 'light/dark + Chinese/English', ...viewChecks, ...mediaChecks], rendererErrors };
+  const report = { ok: true, output, checks: ['asset manager leftmost', 'full-width active generation method and collapsible alternatives', 'asset hierarchy and source files', 'organization independent of keyword/condition filters', 'available design modes and persistent custom presets', 'UI submission → job → real BRep → native project → five views', 'command above model', 'straight/elbow/hidden links', 'keyboard and pointer card movement', 'background pan', 'zoom/fit', 'view toggle', 'layout persistence across reload', 'continue editing saved BRep through UI', 'light/dark + Chinese/English', ...viewChecks, ...mediaChecks], rendererErrors };
   await writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
   app.exit(0);

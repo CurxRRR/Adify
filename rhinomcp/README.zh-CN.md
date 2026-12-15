@@ -17,7 +17,7 @@ AI 智能体，让 Claude、Cursor 等助手只需对话，就能建模、读取
 
 [快速开始](#快速开始) · [功能一览](#功能一览) · [使用](#使用) · [示例提示词](#示例提示词) · [工具参考](#工具参考)
 
-[English](README.md) · **简体中文**
+[English](https://github.com/jingcheng-chen/rhinomcp) · **简体中文**
 
 </div>
 
@@ -40,14 +40,14 @@ AI 智能体，让 Claude、Cursor 等助手只需对话，就能建模、读取
 <tr>
 <td width="50%" align="center">
 
-[![双向交互演示](docs/assets/demo2.jpg)](https://youtu.be/pi6dbqUuhI4)
+[双向交互演示](https://youtu.be/pi6dbqUuhI4)
 
 **双向交互：** AI 既能创建几何体，也能读取几何体。
 
 </td>
 <td width="50%" align="center">
 
-[![自定义脚本演示](docs/assets/demo1.jpg)](https://youtu.be/NFOF_Pjp3qY)
+[自定义脚本演示](https://youtu.be/NFOF_Pjp3qY)
 
 **自定义脚本：** AI 在 Rhino 内编写并运行脚本。
 

@@ -2,7 +2,6 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, screen } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { access, readFile, unlink, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,12 +18,10 @@ import { deleteLibraryAsset, importLibraryModel, listLibraryModels, updateLibrar
 
 app.setName('Adify');
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
-const userData = path.join(app.getPath('appData'), 'Adify');
-const previousUserData = ['mundus-cannon', '阿笛']
-  .map(name => path.join(app.getPath('appData'), name)).find(directory => existsSync(directory));
+const userData = path.join(app.getPath('appData'), 'Adify Workspace');
 app.setPath('userData', process.env.ELECTRON_SMOKE_TEST === '1'
   ? process.env.ELECTRON_SMOKE_USER_DATA || path.join(os.tmpdir(), `adify-smoke-${process.pid}`)
-  : !existsSync(userData) && previousUserData ? previousUserData : userData);
+  : userData);
 const projectRoot = path.resolve(currentDir, '..');
 const directories = desktopDirectories({ projectRoot, isPackaged: app.isPackaged, userData: app.getPath('userData') });
 process.env.MODELING_CONFIG_FILE ||= directories.configFile;
@@ -476,8 +473,9 @@ function createWindow() {
         const platformReady = document.documentElement.dataset.platform === window.modelingDesktop.platform;
         const nativeControlsReady = window.modelingDesktop.platform !== 'darwin' || Number.parseFloat(getComputedStyle(titlebar).paddingLeft) >= 80;
         const designMode = document.querySelector('select[aria-label="Design mode"]');
-        const targetsReady = ['Architecture Design', 'Game Design', 'Industrial Design', 'Fashion Design', 'Character Design', 'Biological Design', 'Wearable Design'].every(label => [...(designMode?.options || [])].some(option => option.text === label)) && Boolean(document.querySelector('[data-active-method="blender"]')) && !document.querySelector('[aria-label="视窗软件连接角标"]');
-      const promptReady = Boolean(document.querySelector('textarea[placeholder="描述你希望的……"]'));
+        const offered = [...(designMode?.options || [])].filter(option => option.value).map(option => option.text);
+        const targetsReady = JSON.stringify(offered) === JSON.stringify(['Interface Design', 'Architecture Design', 'Game Design', 'Wearable Design']) && Boolean(document.querySelector('[data-active-method="blender"]')) && !document.querySelector('[aria-label="视窗软件连接角标"]');
+        const promptReady = Boolean(document.querySelector('textarea[placeholder="描述你希望的……"]'));
         const cameraDirections = [...document.querySelectorAll('.model-view-direction select')];
         const viewModesReady = ['top', 'front', 'left', 'right'].every(direction => cameraDirections.some(select => select.value === direction));
         const blenderPreview = document.querySelectorAll('[data-live-source="blender"]').length === 5;

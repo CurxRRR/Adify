@@ -2,9 +2,13 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { cancelCanvas, generateCanvas, getCanvasCapabilities, loadCanvasContent, saveCanvasContent, MAX_CANVAS_CARDS, type CanvasContent } from '@/lib/canvas-content';
-import { imageReference, referenceBytes, type ModelingReference } from '@/lib/reference-media';
+import { collectCardSources } from '@/lib/canvas-sources';
+import { referenceBytes } from '@/lib/reference-media';
+import { migrateInterfaceTemplate } from '@/lib/interface-design';
 
-export function useCanvasContent(sessionId: string, designMode?: string, designPreset?: DesignPresetOverrides) {
+const EMPTY_CARDS: CanvasContent[] = [];
+
+export function useCanvasContent(sessionId: string, designMode?: string, designPreset?: DesignPresetOverrides, initialCards = EMPTY_CARDS) {
   const [cards, setCards] = useState<CanvasContent[]>([]);
   const current = useRef(cards);
   const [ready, setReady] = useState(false);
@@ -22,7 +26,8 @@ export function useCanvasContent(sessionId: string, designMode?: string, designP
     mounted.current = true;
     void loadCanvasContent(sessionId).then(value => {
       if (!mounted.current) return;
-      current.current = value; setCards(value); loaded.current = true; setReady(true);
+      const restored = initialCards.some(card => card.interfaceSettings) ? migrateInterfaceTemplate(value, initialCards) : value.length ? value : initialCards;
+      current.current = restored; setCards(restored); loaded.current = true; setReady(true);
     }).catch(reason => { if (mounted.current) setError(reason.message); });
     void getCanvasCapabilities().then(value => { if (mounted.current) setCapabilities(value); }).catch(() => {});
     const activeRequests = active.current;
@@ -36,7 +41,7 @@ export function useCanvasContent(sessionId: string, designMode?: string, designP
       window.removeEventListener('pagehide', preserve);
       preserve();
     };
-  }, [sessionId]);
+  }, [sessionId, initialCards]);
 
   useEffect(() => {
     if (!ready) return;
@@ -50,13 +55,13 @@ export function useCanvasContent(sessionId: string, designMode?: string, designP
   }, [cards, ready, sessionId]);
 
   const replace = (value: CanvasContent[]) => { current.current = value; setCards(value); };
-  const update = (id: string, patch: Partial<CanvasContent>) => replace(current.current.map(card => card.id === id ? { ...card, ...patch } : card));
-  const add = (card: CanvasContent) => {
+  const update = (id: string, patch: Partial<CanvasContent> | ((card: CanvasContent) => Partial<CanvasContent>)) => replace(current.current.map(card => card.id === id ? { ...card, ...(typeof patch === 'function' ? patch(card) : patch) } : card));
+  const addMany = (cards: CanvasContent[]) => {
     if (!ready) throw new Error('画布尚未加载 / Canvas is still loading');
-    if (current.current.length >= MAX_CANVAS_CARDS) throw new Error(`每个画布最多 ${MAX_CANVAS_CARDS} 个内容卡片 / Canvas card limit reached`);
-    replace([...current.current, card]);
-    return card;
+    if (current.current.length + cards.length > MAX_CANVAS_CARDS) throw new Error(`每个画布最多 ${MAX_CANVAS_CARDS} 个内容卡片 / Canvas card limit reached`);
+    replace([...current.current, ...cards]);
   };
+  const add = (card: CanvasContent) => { addMany([card]); return card; };
   const remove = (id: string) => {
     if (active.current.has(id)) return;
     replace(current.current.filter(card => card.id !== id).map(card => ({ ...card, sourceIds: card.sourceIds.filter(source => source !== id) })));
@@ -65,33 +70,26 @@ export function useCanvasContent(sessionId: string, designMode?: string, designP
   const toggle = (id: string) => setSelected(value => value.includes(id) ? value.filter(source => source !== id) : [...value, id]);
   const run = async (id: string) => {
     const card = current.current.find(item => item.id === id);
-    if (!card?.operation || active.current.has(id)) return;
+    if (!card?.operation || card.operation === 'model' || active.current.has(id)) return false;
     const requestId = crypto.randomUUID();
     active.current.set(id, requestId); setRunning(Object.fromEntries(active.current));
     setCardErrors(value => ({ ...value, [id]: '' }));
     try {
       if (!card.prompt.trim()) throw new Error('请输入生成指令 / Enter a prompt');
-      const sources = current.current.filter(source => card.sourceIds.includes(source.id));
-      const references: ModelingReference[] = [];
-      const sourceText: string[] = [];
-      for (const source of sources) {
-        if (source.kind === 'video') references.push(...(source.frames || []).map(frame => ({ ...frame, id: crypto.randomUUID() })));
-        else if (source.imageUrl) {
-          const [header, base64] = source.imageUrl.split(',');
-          const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0));
-          references.push(await imageReference(new File([bytes], source.title.slice(0, 120), { type: header.slice(5, header.indexOf(';')) })));
-        } else if (source.text) sourceText.push(`${source.title}\n${source.text}`);
-      }
+      const { references, sourceText } = await collectCardSources(card, current.current);
       if (references.length > 16 || references.reduce((sum, reference) => sum + referenceBytes(reference), 0) > 16 * 1024 * 1024) throw new Error('参考最多 16 张图片或视频帧，总计 16 MB / Too many references');
-      if (active.current.get(id) !== requestId || !mounted.current) return;
+      if (active.current.get(id) !== requestId || !mounted.current) return false;
       const result = await generateCanvas({ requestId, kind: card.operation, prompt: card.prompt, references, sourceText: sourceText.join('\n\n'), designMode, designPreset });
       if (mounted.current && active.current.get(id) === requestId) {
         update(id, { text: result.text, imageUrl: result.imageUrl, model: result.model });
         // Persist large generated outputs immediately; typing remains debounced.
         await saveCanvasContent(sessionId, current.current).catch(reason => { if (mounted.current) setError(reason.message); });
+        return true;
       }
+      return false;
     } catch (reason) {
       if (mounted.current && active.current.get(id) === requestId) setCardErrors(value => ({ ...value, [id]: reason instanceof Error ? reason.message : '生成失败 / Generation failed' }));
+      return false;
     } finally {
       if (active.current.get(id) === requestId) active.current.delete(id);
       if (mounted.current) setRunning(Object.fromEntries(active.current));
@@ -105,5 +103,6 @@ export function useCanvasContent(sessionId: string, designMode?: string, designP
     setCardErrors(value => ({ ...value, [id]: '已停止 / Stopped' }));
     await cancelCanvas(requestId).catch(() => {});
   };
-  return { cards, ready, error, setError, capabilities, selected, running, cardErrors, add, update, remove, toggle, run, stop };
+  const setCardError = (id: string, message: string) => setCardErrors(value => ({ ...value, [id]: message }));
+  return { cards, ready, error, setError, capabilities, selected, running, cardErrors, setCardError, add, addMany, update, remove, toggle, run, stop };
 }

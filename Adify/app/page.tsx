@@ -38,7 +38,9 @@ import { WorkflowCanvas } from '@/components/workflow-canvas';
 import { ModelViewLayout, type CameraView } from '@/components/model-view-layout';
 import { ModelLibraryPanel } from '@/components/model-library-panel';
 import { GenerationSelector } from '@/components/generation-selector';
-import { isDesignMode, readDesignPresetOverrides } from '@/bridge/design-modes.mjs';
+import { isAvailableDesignMode, readDesignPresetOverrides } from '@/bridge/design-modes.mjs';
+import { cancelCanvas, generateCanvas, loadCanvasContent } from '@/lib/canvas-content';
+import { interfaceBrief, interfaceDocumentId, readInterfaceSettings } from '@/lib/interface-design';
 import { DesignModeSettings } from '@/components/design-mode-settings';
 import { fitModelCamera } from '@/lib/model-framing';
 import { VideoReferencePicker } from '@/components/video-reference-picker';
@@ -129,7 +131,7 @@ export default function Home() {
   const [language, setLanguage] = useState<Language>('zh');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [gestureOpen, setGestureOpen] = useState(false);
-  const [canvasMode, setCanvasMode] = useState(false);
+  const [modelCanvasMode, setCanvasMode] = useState(false);
   const [confirmRequest, setConfirmRequest] = useState<{
     title: string;
     message: string;
@@ -147,6 +149,7 @@ export default function Home() {
   const [running, setRunning] = useState(false);
   const [sessionBusy, setSessionBusy] = useState(false);
   const submissionInFlight = useRef(false);
+  const interfaceRequest = useRef<string | null>(null);
   const [taskStatus, setTaskStatus] = useState<TaskStatus>('idle');
   const [modelRevision, setModelRevision] = useState(0);
   const [models, setModels] = useState<DesktopModel[]>([]);
@@ -178,11 +181,13 @@ export default function Home() {
   const activeSessionId = activeSessions[selected[0]] || selected[0];
   const activeSession = sessions.find(session => session.id === activeSessionId);
   const savedDesignMode = activeSession?.designMode;
-  const designMode = isDesignMode(savedDesignMode) ? savedDesignMode! : '';
+  const designMode = isAvailableDesignMode(savedDesignMode) ? savedDesignMode! : '';
+  const interfaceMode = designMode === 'interface';
+  const canvasMode = interfaceMode || modelCanvasMode;
   const savedDesignPreset = activeSession?.designPresets?.[designMode];
   const designPreset = useMemo(() => readDesignPresetOverrides(savedDesignPreset) as DesignPresetOverrides, [savedDesignPreset]);
   const setDesignMode = (value: string) => {
-    if (isDesignMode(value)) setSessions(current => current.map(session => session.id === activeSessionId ? { ...session, designMode: value } : session));
+    if (isAvailableDesignMode(value)) setSessions(current => current.map(session => session.id === activeSessionId ? { ...session, designMode: value } : session));
   };
   const setDesignPreset = (value: DesignPresetOverrides) => {
     if (designMode) setSessions(current => current.map(session => session.id === activeSessionId ? { ...session, designPresets: { ...session.designPresets, [designMode]: value } } : session));
@@ -471,6 +476,18 @@ export default function Home() {
       return result;
     },
     [addLog, language, activeSessionId, spatialEnabled, designMode, designPreset],
+  );
+
+  const generateModelFromCanvas = useCallback(
+    async ({ requestId, prompt, references, targets }: { requestId: string; prompt: string; references: ModelingReference[]; targets: string[] }) => {
+      const single = targets.length === 1 ? targets[0] : undefined;
+      const blenderModelFile = single === 'blender' && loadedModel?.file.toLowerCase().endsWith('.blend') ? loadedModel.file : undefined;
+      const rhinoModelFile = single === 'rhino' && loadedModel?.file.toLowerCase().endsWith('.3dm') ? loadedModel.file : undefined;
+      const brepModelFile = single === 'brep' && loadedModel?.file.toLowerCase().endsWith('.adbrep') ? loadedModel.file : undefined;
+      const result = await createJob({ requestId, prompt, targets, safeMode, references, blenderSession: activeSessionId, blenderModelFile, rhinoSession: activeSessionId, rhinoModelFile, brepModelFile });
+      return { message: result.message || (language === 'zh' ? '模型已生成，见模型视图集合' : 'Model generated; see model views'), modelFile: result.modelFile };
+    },
+    [createJob, activeSessionId, safeMode, loadedModel, language],
   );
 
   useEffect(() => {
@@ -936,13 +953,28 @@ export default function Home() {
       } catch { /* A failed progress read must not resubmit the modeling job. */ }
       finally { if (!finished) pollTimer = setTimeout(() => void poll(), 400); }
     };
-    void poll();
+    if (!interfaceMode) void poll();
     setConversations((current) => ({ ...current, [sessionId]: [...(current[sessionId] || []), { role: 'user', text: prompt.trim() }] }));
     addLog(
       'active',
-      language === 'zh' ? '正在验证建模指令…' : 'Validating model command…',
+      interfaceMode ? language === 'zh' ? '正在构思界面设计…' : 'Developing the interface design…' : language === 'zh' ? '正在验证建模指令…' : 'Validating model command…',
     );
     try {
+      if (interfaceMode) {
+        interfaceRequest.current = requestId;
+        setJobId(`UI-${requestId}`);
+        setGeneratedCode('');
+        const requestPrompt = prompt.trim();
+        setPrompt('');
+        const cards = await loadCanvasContent(interfaceDocumentId(sessionId));
+        if (interfaceRequest.current !== requestId) throw new Error(language === 'zh' ? '已停止' : 'Stopped');
+        const settings = readInterfaceSettings(cards.find(card => card.templateRole === 'preview')?.interfaceSettings);
+        const result = await generateCanvas({ requestId, kind: 'text', prompt: requestPrompt, references: [...activeReferences, ...settings.styleReferences], designMode: 'interface', sourceText: interfaceBrief(settings) });
+        if (interfaceRequest.current !== requestId) throw new Error(language === 'zh' ? '已停止' : 'Stopped');
+        setConversations(current => ({ ...current, [sessionId]: [...(current[sessionId] || []), { role: 'assistant', text: result.text || '' }] }));
+        setTaskStatus('success');
+        return;
+      }
       const blenderModelFile = taskTargets.length === 1 && taskTargets[0] === 'blender' && loadedModel?.file.toLowerCase().endsWith('.blend') ? loadedModel.file : undefined;
       const rhinoModelFile = taskTargets.length === 1 && taskTargets[0] === 'rhino' && loadedModel?.file.toLowerCase().endsWith('.3dm') ? loadedModel.file : undefined;
       const brepModelFile = taskTargets.length === 1 && taskTargets[0] === 'brep' && loadedModel?.file.toLowerCase().endsWith('.adbrep') ? loadedModel.file : undefined;
@@ -963,6 +995,7 @@ export default function Home() {
             : 'Task submission failed',
       );
     } finally {
+      interfaceRequest.current = null;
       finished = true;
       window.clearTimeout(pollTimer);
       submissionInFlight.current = false;
@@ -975,7 +1008,7 @@ export default function Home() {
 
   const submit = async () => {
     if (platformRouting || submissionInFlight.current || sessionBusy || referenceBusy || previewOnly || sessionLimitReached || !prompt.trim() || !sessionsReady) return;
-    if (window.modelingDesktop?.smokeTest) {
+    if (interfaceMode || window.modelingDesktop?.smokeTest) {
       await executeSubmission(selected);
       return;
     }
@@ -1001,6 +1034,12 @@ export default function Home() {
   };
 
   const stopJob = async () => {
+    if (interfaceRequest.current) {
+      const requestId = interfaceRequest.current;
+      interfaceRequest.current = null;
+      await cancelCanvas(requestId).catch(() => addLog('warn', language === 'zh' ? '停止请求未确认，请重试。' : 'Stop request could not be confirmed.'));
+      return;
+    }
     if (!running || !jobId.startsWith('JOB-')) return;
     try {
       const result = window.modelingDesktop
@@ -1182,6 +1221,7 @@ export default function Home() {
             modelRevision={modelRevision}
             modelFiles={displayedModelFiles}
             model={displayedModel}
+            onGenerateModel={generateModelFromCanvas}
             previewOnly={previewOnly}
             platformActive={activePlatformSessions[selected[0]] === activeSessionId}
             commandInput={commandInput}
@@ -1197,10 +1237,11 @@ export default function Home() {
         </section>
 
         <ChatSidebar
+          interfaceMode={interfaceMode}
           launchApp={launchApp}
           launchingApps={launchingApps}
           headerActions={workspaceActions}
-          executionTrace={generatedCode}
+          executionTrace={interfaceMode ? '' : generatedCode}
           stopJob={stopJob}
           activeSoftware={selected[0]}
           onSelectSoftware={toggleApp}
@@ -1227,7 +1268,7 @@ export default function Home() {
           maxTurns={MAX_SESSION_TURNS}
           limitReached={sessionLimitReached}
           submit={submit}
-          targets={targetNames}
+          targets={interfaceMode ? 'Interface Design' : targetNames}
           selectedCount={selected.length}
           jobId={jobId}
           language={language}
@@ -1370,6 +1411,7 @@ type ModelPreviewProps = {
   commandInput: ModelingJobInput | null;
   generatedCode: string;
   logs: LogEntry[];
+  onGenerateModel: (input: { requestId: string; prompt: string; references: ModelingReference[]; targets: string[] }) => Promise<{ message: string; modelFile?: string }>;
 };
 
 function ModelPreview({
@@ -1402,12 +1444,14 @@ function ModelPreview({
   commandInput,
   generatedCode,
   logs,
+  onGenerateModel,
 }: ModelPreviewProps) {
-  const liveRhino = !previewOnly && platformActive && selected[0] === 'rhino';
-  const liveBlender = !liveRhino && Boolean(model?.file.toLowerCase().endsWith('.blend'));
+  const interfaceMode = designMode === 'interface';
+  const liveRhino = !interfaceMode && !previewOnly && platformActive && selected[0] === 'rhino';
+  const liveBlender = !interfaceMode && !liveRhino && Boolean(model?.file.toLowerCase().endsWith('.blend'));
   const rhinoLive = useRhinoLive(liveRhino, taskStatus === 'running');
   const blenderLive = useBlenderLive(liveBlender ? model?.file : undefined);
-  const liveBrep = Boolean(model?.file.toLowerCase().endsWith('.adbrep'));
+  const liveBrep = !interfaceMode && Boolean(model?.file.toLowerCase().endsWith('.adbrep'));
   const brepLive = useBrepLive(liveBrep ? model?.file : undefined);
   const { snapshot, status: syncStatus } = liveRhino
     ? rhinoLive
@@ -1503,7 +1547,7 @@ function ModelPreview({
   return (
     <div
       className="relative size-full min-h-0 overflow-hidden bg-[var(--workspace)]"
-      data-camera-view="perspective"
+      data-camera-view={interfaceMode ? undefined : 'perspective'}
     >
       <div className="pointer-events-none absolute top-0 left-0 z-20 flex h-5 items-center gap-1 border-r border-b border-[var(--signal-border)] bg-[var(--primary)] px-[2px] text-[11px] font-medium text-[var(--primary-foreground)]">
         <span>{language === 'zh' ? '零' : '00'}</span>
@@ -1515,7 +1559,7 @@ function ModelPreview({
         aria-label="Mode settings"
       >
         <DesignModeSettings key={`${sessionId}-${designMode}`} mode={designMode} overrides={designPreset} disabled={sessionBusy || taskStatus === 'running' || previewOnly} theme={theme} onModeChange={onDesignModeChange} onPresetChange={onDesignPresetChange} />
-        <div
+        {!interfaceMode && <div
           className="flex h-5 shrink-0 items-center gap-2 border border-t-0 border-[var(--line)] bg-[var(--panel)] px-2 text-[10px] text-[var(--muted-text)]"
           title={language === 'zh' ? '保护任务开始前已有的 Rhino 对象和 Grasshopper 画布' : 'Protect Rhino objects and Grasshopper canvases that existed before this task'}
         >
@@ -1527,18 +1571,18 @@ function ModelPreview({
             aria-label={language === 'zh' ? '切换安全模式' : 'Toggle safe mode'}
             className="scale-75"
           />
-        </div>
-        <div className="flex h-5 shrink-0 items-center gap-1 border border-t-0 border-l-0 border-[var(--line)] bg-[var(--panel)] px-2 text-[10px] text-[var(--muted-text)]" title={language === 'zh' ? '主动选择后，在模型完成后生成几何关系与功能分区' : 'Opt in to generate spatial relationships after modeling'}>
+        </div>}
+        {!interfaceMode && <div className="flex h-5 shrink-0 items-center gap-1 border border-t-0 border-l-0 border-[var(--line)] bg-[var(--panel)] px-2 text-[10px] text-[var(--muted-text)]" title={language === 'zh' ? '主动选择后，在模型完成后生成几何关系与功能分区' : 'Opt in to generate spatial relationships after modeling'}>
           <LayoutTemplate className="size-3.5 text-[var(--signal)]" />
           <span>{language === 'zh' ? '几何关系' : 'Spatial'}</span>
           <Switch checked={spatialEnabled} onCheckedChange={onSpatialEnabledChange} disabled={sessionBusy || taskStatus === 'running' || previewOnly} aria-label={language === 'zh' ? '生成几何关系与功能块' : 'Generate geometry relationships and functional blocks'} className="scale-75" />
           {spatialState ? <button type="button" onClick={onSpatialOpen} className="ml-1 text-[var(--signal)] hover:underline">{language === 'zh' ? '查看' : 'View'}</button> : null}
-        </div>
+        </div>}
       </div>
 
-      <button type="button" onClick={() => onCanvasModeChange(!canvasMode)} aria-pressed={canvasMode} aria-label={language === 'zh' ? '切换创作画布' : 'Toggle creation canvas'} className="absolute right-0 top-0 z-30 flex h-6 items-center gap-1.5 border-b border-l border-[var(--line)] bg-[var(--panel)] px-3 text-[10px] text-[var(--signal)]"><Workflow className="size-3" />{canvasMode ? language === 'zh' ? '返回视窗' : 'Viewport' : language === 'zh' ? '创作画布' : 'Canvas'}</button>
-      {canvasMode ? <WorkflowCanvas spatialDiagram={spatialDiagram} designMode={designMode} designPreset={designPreset} readOnly={previewOnly} key={`${sessionId}-${previewOnly ? model?.id || 'preview' : 'editing'}`} sessionId={previewOnly ? `preview-${model?.id}` : sessionId} language={language} messages={previewOnly ? [] : messages} target={previewOnly ? model?.format || '' : apps.find(app => app.id === selected[0])?.name || ''} modelName={model ? language === 'zh' ? model.nameZh : model.name : undefined} status={taskStatus} trace={previewOnly ? '' : generatedCode} onExpand={() => onCanvasModeChange(false)}>
-        {modelViews}
+      {!interfaceMode && <button type="button" onClick={() => onCanvasModeChange(!canvasMode)} aria-pressed={canvasMode} aria-label={language === 'zh' ? '切换创作画布' : 'Toggle creation canvas'} className="absolute right-0 top-0 z-30 flex h-6 items-center gap-1.5 border-b border-l border-[var(--line)] bg-[var(--panel)] px-3 text-[10px] text-[var(--signal)]"><Workflow className="size-3" />{canvasMode ? language === 'zh' ? '返回视窗' : 'Viewport' : language === 'zh' ? '创作画布' : 'Canvas'}</button>}
+      {canvasMode ? <WorkflowCanvas spatialDiagram={spatialDiagram} designMode={designMode} designPreset={designPreset} readOnly={previewOnly} key={`${sessionId}-${interfaceMode ? 'interface' : 'model'}-${previewOnly ? model?.id || 'preview' : 'editing'}`} sessionId={previewOnly ? `preview-${model?.id}` : sessionId} language={language} messages={previewOnly ? [] : messages} target={previewOnly ? model?.format || '' : apps.find(app => app.id === selected[0])?.name || ''} modelName={model ? language === 'zh' ? model.nameZh : model.name : undefined} status={taskStatus} trace={previewOnly ? '' : generatedCode} onExpand={() => onCanvasModeChange(false)} onGenerateModel={onGenerateModel}>
+        {interfaceMode ? null : modelViews}
       </WorkflowCanvas> : <div className="absolute inset-x-0 bottom-0 top-7">{modelViews}
         {taskStatus === 'running' && <div className="model-scan pointer-events-none absolute inset-x-0 h-px bg-[var(--primary)]" />}
       </div>}
@@ -1995,6 +2039,7 @@ function ViewThumbnail({
 }
 
 type ChatSidebarProps = {
+  interfaceMode: boolean;
   launchApp: (appId: 'rhino' | 'blender') => void;
   launchingApps: string[];
   headerActions: ReactNode;
@@ -2032,6 +2077,7 @@ type ChatSidebarProps = {
 };
 
 function ChatSidebar({
+  interfaceMode,
   launchApp,
   launchingApps,
   headerActions,
@@ -2085,7 +2131,7 @@ function ChatSidebar({
         {headerActions}
       </div>
 
-      <GenerationSelector key={activeSoftware} methods={appCatalog} active={activeSoftware} disabled={running || routing || sessionBusy || !sessionsReady} language={language} onSelect={onSelectSoftware} onLaunch={launchApp} launching={launchingApps.includes(activeSoftware)} />
+      {interfaceMode ? <div className="border-b border-[var(--line)] px-3 py-3 text-xs text-[var(--signal)]">Interface Design · {language === 'zh' ? '二维界面设计' : '2D interface design'}</div> : <GenerationSelector key={activeSoftware} methods={appCatalog} active={activeSoftware} disabled={running || routing || sessionBusy || !sessionsReady} language={language} onSelect={onSelectSoftware} onLaunch={launchApp} launching={launchingApps.includes(activeSoftware)} />}
       <div className="flex shrink-0 items-stretch border-b border-[var(--line)] p-0">
         <select value={activeSessionId} onChange={(event) => onSelectSession(event.target.value)} disabled={running || sessionBusy || !sessionsReady}
           aria-label={language === 'zh' ? '切换会话' : 'Switch conversation'}
@@ -2198,18 +2244,18 @@ function ChatSidebar({
           className="h-32 min-h-32 max-h-32 resize-none overflow-y-auto rounded-none border-0 bg-[var(--workspace)] px-4 py-3 text-sm leading-6 text-[var(--text)] shadow-none [field-sizing:fixed] focus-visible:ring-0"
           placeholder={
             language === 'zh'
-              ? previewOnly ? '当前为只读预览，请先确认继续编辑' : limitReached ? `已达到 ${maxTurns} 轮上限，请新建会话` : '描述你希望的……'
-              : previewOnly ? 'Read-only preview. Confirm Continue Editing first.' : limitReached ? `This conversation reached ${maxTurns} turns. Start a new chat.` : 'Describe what you want…'
+              ? previewOnly ? '当前为只读预览，请先确认继续编辑' : limitReached ? `已达到 ${maxTurns} 轮上限，请新建会话` : interfaceMode ? '描述界面需求、使用场景或想调整的 UI…' : '描述你希望的……'
+              : previewOnly ? 'Read-only preview. Confirm Continue Editing first.' : limitReached ? `This conversation reached ${maxTurns} turns. Start a new chat.` : interfaceMode ? 'Describe your interface, user goals or UI changes…' : 'Describe what you want…'
           }
         />
         <div className="border-t border-[var(--line)] p-0">
           <Button
             onClick={running ? () => void stopJob().catch(() => undefined) : submit}
-            disabled={running ? !jobId.startsWith('JOB-') : routing || sessionBusy || previewOnly || limitReached || !prompt.trim() || selectedCount === 0}
+            disabled={running ? !jobId.startsWith(interfaceMode ? 'UI-' : 'JOB-') : routing || sessionBusy || previewOnly || limitReached || !prompt.trim() || selectedCount === 0}
             className={`h-11 w-full rounded-none text-[var(--primary-foreground)] hover:brightness-95 ${running ? 'bg-[var(--danger)]' : 'bg-[var(--primary)]'}`}
           >
             <Play className="size-4 fill-current" />
-            {language === 'zh'
+            {interfaceMode ? language === 'zh' ? running ? '停止生成' : '发送界面需求' : running ? 'Stop generating' : 'Send UI request' : language === 'zh'
               ? running
                 ? '停止执行（保留已建对象）'
                 : routing ? 'AI 正在选择建模平台…' : '提交空间指令'

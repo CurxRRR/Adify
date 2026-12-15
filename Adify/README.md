@@ -2,7 +2,7 @@
 
 摄像头手势窗口：从工作台“手势控制”开启，可旋转、缩放模型预览。[使用与安装说明](GESTURES.md)。
 
-**Adify 是 sarva-bhava 的交互实体。** sarva-bhava 以“万物生”为理念，意为万物生长，旨在连接不同的形态来创造更多形态。Adify 承载人与这一过程的对话，让想法和参考转化为可观察、可修改、可继续生长的模型。完整理念与项目关系见 [INTRO](../INTRO.md)。
+**Adify 是 sarva-bhava 的交互实体。** sarva-bhava 以“万物生”为理念，意为万物生长，旨在连接不同的形态来创造更多形态。Adify 承载人与这一过程的对话，让想法和参考转化为可观察、可修改、可继续生长的模型。项目布局见[仓库首页](../README.md)。
 
 Adify 目前以本地 AI 建模桌面应用的形式运行。使用 Electron、React、TypeScript 和 Three.js，通过本机桥接驱动 Rhino 与 Blender，管理模型资产并同步几何预览。桌面渲染端使用 Vite；浏览器入口使用 Vinext。
 
@@ -52,9 +52,9 @@ macOS 和 Windows 使用各自的软件发现、Rhino 启动参数和 Python 虚
 | 生文 | `TEXT_MODEL` / `LLM_MODEL_TEXT` | `LLM_MODEL_GENERAL` / `LLM_MODEL` |
 | 图片理解 | `VISION_MODEL` / `LLM_MODEL_VISION` | `LLM_MODEL_GOOGLE`，其次通用模型 |
 | 视频选帧理解 | `VIDEO_MODEL` / `LLM_MODEL_VIDEO` | `LLM_MODEL_GOOGLE`，其次通用模型 |
-| 生图 | `IMAGE_MODEL` / `LLM_MODEL_IMAGE` | 需显式配置支持 Images API 的模型 |
+| 生图 | `IMAGE_MODEL` / `LLM_MODEL_IMAGE` | 需显式配置支持所选协议的生图模型 |
 
-生文和理解默认使用 `/chat/completions`，可分别设置 `TEXT_API_PROTOCOL`、`VISION_API_PROTOCOL`、`VIDEO_API_PROTOCOL=responses`。各任务可单独配置 `*_BASE_URL`、`*_API_KEY`、`*_TIMEOUT_MS`，否则沿用 `LLM_*`；现有 Tuzi 的聊天 / 生图完整地址与密钥变量也可读取。生图遵循 `IMAGE_GENERATIONS_URL`、`IMAGE_SIZE`、`IMAGE_RESPONSE_FORMAT=b64_json` 和 `IMAGE_TIMEOUT_MS`，每次一张。原生 Gemini 生图协议不是 Images API，不能只把 `IMAGE_MODEL` 改成原生 Gemini 型号。
+生文和理解默认使用 `/chat/completions`，可分别设置 `TEXT_API_PROTOCOL`、`VISION_API_PROTOCOL`、`VIDEO_API_PROTOCOL=responses`。各任务可单独配置 `*_BASE_URL`、`*_API_KEY`、`*_TIMEOUT_MS`，否则沿用 `LLM_*`；现有 Tuzi 的聊天 / 生图完整地址与密钥变量也可读取。生图默认使用 OpenAI Images API（`IMAGE_GENERATIONS_URL`、`IMAGE_SIZE`、`IMAGE_RESPONSE_FORMAT=b64_json`、`IMAGE_TIMEOUT_MS`），每次一张；设置 `IMAGE_API_PROTOCOL=gemini` 时改为原生 Gemini 生图协议：向 `IMAGE_GEMINI_GENERATE_URL`（或 Tuzi 的 `TUZI_GEMINI_IMAGE_GENERATE_URL`，即 `models/{model}:generateContent` 地址）发送 `contents` + `generationConfig.responseModalities`（`IMAGE_RESPONSE_MODALITIES`，默认 `TEXT,IMAGE`），从 `candidates[].content.parts[].inlineData` 读取图片，`IMAGE_SIZE` 映射为 `imageConfig.aspectRatio`。两种协议不互通：原生 Gemini 型号不能直接当作 Images API 的模型名使用，反之亦然。
 
 对话栏的图片与视频建模参考也先使用以上理解模型，再将观察结果交给建模助手。建模工具调用继续使用原有 Responses API 配置。
 
@@ -64,16 +64,13 @@ macOS 和 Windows 使用各自的软件发现、Rhino 启动参数和 Python 虚
 
 工作台从左到右依次为资产管理器、模型视窗 / 创作画布、Adify 对话。资产管理器向左收起，展开按钮位于最左侧。对话栏顶部始终显示当前生成方式并占满整行；点击“切换”展开其他方式，选择后自动收起。每种方式继续保留自己的会话。
 
-画布 / 视窗顶部的 **Mode Settings** 提供七种设计模式，名称在中英文界面中均使用英文。点击旁边的 **Presets** 查看模式的几何策略、设计重点与工作顺序，并调整 **Working units、Detail level、Symmetry**；**Reset to defaults** 恢复当前模式的默认值。自定义值按会话、按模式分别保存，切换模式不会覆盖其他模式的设置。
+画布 / 视窗顶部的 **Mode Settings** 提供四种设计模式。选择 **Interface Design** 时会切换到二维画布，可填写元素、布局、用途与风格，按需导入参考图。在三种三维模式下，点击旁边的 **Presets** 查看模式的几何策略、设计重点与工作顺序，并调整 **Working units、Detail level、Symmetry**；**Reset to defaults** 恢复当前模式的默认值。自定义值按会话、按模式分别保存，切换模式不会覆盖其他模式的设置。
 
 | Mode | 默认单位 | 默认细节 / 对称 | 几何策略与设计重点 |
 | --- | --- | --- | --- |
+| Interface Design | px | 二维画布 | 界面布局、风格和参考图 |
 | Architecture Design | m | Detailed / Asymmetric | 基于轴网的建筑图；原图证据、轴距、墙体与洞口协调 |
 | Game Design | m | Blockout / From reference | 模块化网格；轮廓、复用、实时几何复杂度 |
-| Industrial Design | mm | Detailed / From reference | 封闭实体；精确尺寸、装配间隙、功能边缘 |
-| Fashion Design | cm | Balanced / Bilateral | 服装版片；廓形、接缝、分层与身体间隙 |
-| Character Design | cm | Balanced / Bilateral | 可分部的角色网格；比例、关节与轮廓 |
-| Biological Design | mm | Detailed / From reference | 有机结构；参考尺度、分枝与连续形态 |
 | Wearable Design | mm | Detailed / Bilateral | 贴合身体的装配；活动空间、接触边缘、绑带与扣件 |
 
 预设会随下一次任务传入建模助手，属于生成偏好与工作顺序，不代表已经执行制造校验、布料解算或骨骼绑定。用户明确的尺寸、单位、参考和不对称要求优先；单位预设只解释未注明单位的尺寸，工具调用仍须换算到 Blender 的米、BRep 的毫米或 Rhino 当前文档单位。切换预设不会缩放已有模型、修改软件文档单位或切换生成软件；未选择模式时沿用原始指令。Blender / Rhino 的手动打开入口位于对话栏的生成方式展开区。
@@ -140,7 +137,7 @@ npm run brep:setup
 npm run brep:check
 ```
 
-源码模式自动使用 `Adify/.venv/Scripts/python.exe`（Windows）或 `Adify/.venv/bin/python`。安装包不包含 Python 内核；使用安装包或其他环境时，在 `.env.local` 中设置 `BREP_PYTHON` 为已能导入 `usd_brep` 的解释器绝对路径。Windows 还需 Microsoft Visual C++ 运行库。macOS 预编译包暂未覆盖，需要自行构建兼容运行时；本次只在 Windows 验证 BRep 接入。
+源码模式自动使用 `Adify/.venv/Scripts/python.exe`（Windows）或 `Adify/.venv/bin/python`。安装包不包含 Python 内核；使用安装包或其他环境时，在 `.env.local` 中设置 `BREP_PYTHON` 为已能导入 `usd_brep` 的解释器绝对路径。Windows 还需 Microsoft Visual C++ 运行库。macOS 预编译包暂未覆盖，需要自行构建兼容运行时；请单独验证目标平台的 BRep 运行环境。
 
 每次成功操作原子保存 `.adbrep`：这是 Adify 工程格式，内含原生 SMLib 实体、显示网格与最近操作记录，可在模型库导入、预览和继续编辑。最终保存还会生成同目录的 `.adbrep.usda` 标准 USD 网格文件，单位为毫米。原生实体用于后续精确建模；USD 网格用于显示交换，不包含完整参数化特征树。
 
@@ -168,7 +165,7 @@ cp -n .env.example .env.local
 
 首次启动时 Electron 会按当前系统下载运行时，需要联网。
 
-未配置 AI 时仍可打开工作台和管理模型；提交 AI 建模任务需要有效配置。示例模型位于 `models-examples/`，可通过界面的“导入 3DM / Blender / BRep 模型”加入本地模型库。
+未配置 AI 时仍可打开工作台和管理模型；提交 AI 建模任务需要有效配置。可导入自己有权使用的 3DM、Blender 或 BRep 模型。
 
 ## macOS 软件准备
 
@@ -218,7 +215,7 @@ Rhino Python 服务同样先运行 `uv sync --frozen --extra validation`。C# �
 | 运行方式 | 默认配置文件 | 默认模型库 |
 | --- | --- | --- |
 | 源码开发 | `sarva-bhava/.env.local` | `sarva-bhava/models/` |
-| macOS 安装包 | `~/Library/Application Support/Adify/.env.local` | 同目录下的 `models/` |
+| macOS 安装包 | `~/Library/Application Support/Adify Workspace/.env.local` | 同目录下的 `models/` |
 | Windows 安装包 | 程序所在目录的 `.env.local` | 同目录下的 `models/` |
 
 `MODELING_CONFIG_FILE`（系统环境变量）可指定另一份配置文件；`MODELING_MODEL_DIRECTORY` 可指定模型库绝对路径。兼容旧用户数据目录 `mundus-cannon` / “阿笛”的安装会继续使用该用户目录。
@@ -250,7 +247,6 @@ Mac 打包默认使用构建机架构。跨架构产物可使用 `npx electron-b
 ```sh
 node scripts/test-blender-live.mjs
 node scripts/test-blender-animation-live.mjs
-node scripts/test-blender-existing-live.mjs
 ```
 
 Rhino 可用以下固定工具调用测试验证真实建模、预览、连续保存、独立读取文件和文档切换，不调用付费 AI：
@@ -292,7 +288,7 @@ node scripts/test-rhino-local-live.mjs "/absolute/path/from/prepare.3dm"
 
 任务需要已有 AI 配置中的接口支持工具调用。浏览器版不支持自动启动 Blender。修改后台后需要完整关闭并重新启动桌面版。
 
-验证：`node --test bridge/blender-agent.test.mjs`；`node scripts/test-blender-live.mjs` 会使用固定工具调用在本机 Blender 中创建测试模型，验证逐步预览和文件重新打开；`node scripts/test-blender-animation-live.mjs` 进一步验证骨架、自动权重、姿态关键帧和布料缓存烘焙；`node scripts/test-blender-existing-live.mjs` 验证载入已有角色后在原文件中继续绑定和设置动画。实时测试都不调用付费 AI 接口，测试文件保存在 `outputs/`，测试完成后关闭测试创建的 Blender 窗口。
+验证：`node --test bridge/blender-agent.test.mjs`；`node scripts/test-blender-live.mjs` 会使用固定工具调用在本机 Blender 中创建测试模型，验证逐步预览和文件重新打开；`node scripts/test-blender-animation-live.mjs` 进一步验证骨架、自动权重、姿态关键帧和布料缓存烘焙。实时测试都不调用付费 AI 接口，测试文件保存在 `outputs/`，测试完成后关闭测试创建的 Blender 窗口。
 
 Electron 主进程会检测以下本机端口：
 
@@ -334,20 +330,6 @@ LLM_TOTAL_TIMEOUT_MS=240000
 离线回归：`npm test`。这些测试使用模拟 API、临时文件与本地测试连接，不调用付费 AI，也不改动实际模型。
 
 `node scripts/check-agent-api.mjs --request` 会向当前配置的 AI 接口发送一次小型 A/B/C/D 工具调用测试，报告兼容性和响应时间；不连接建模软件、不执行实际工具。省略 `--request` 不发送请求。
-
-## macOS 验证记录（2026-10-06）
-
-在 Apple Silicon Mac、Node.js 22.23.2、Electron 44.3.0、Blender 5.2.2、Rhino 8.35 下完成：
-
-- 离线回归：134 项通过，包含 8 项平台测试和 3 项 Rhino 异步文件操作回归。传输测试需要本机回环端口权限。
-- 全项目 `npm run lint` 和 TypeScript 类型检查通过；原有 23 条 lint 错误全部修复，未禁用检查规则。
-- RhinoMCP Python 开发环境安装完成，285 项测试通过（2 条既有 RefResolver 弃用警告）；.NET 8 插件编译通过，0 警告、0 错误，并已安装注册。
-- Blender 三组真实测试通过：建模、逐步预览及重新打开文件；骨骼、关键帧和布料烘焙；已有角色继续绑定与动画，保留源文件的全部 5 个对象。
-- Rhino 真实测试通过：创建 2×3×4 封闭实体、同步几何预览、连续保存、用独立 3DM 读取器核对对象及尺寸，并切换回已打开的模型。
-- 桌面前端构建通过。
-- 源码版和 `release/mac-arm64/Adify.app` 的 Electron 冒烟测试均通过。
-- 本地 ad-hoc 签名的 `.app` 通过 `codesign --verify --deep --strict`，DMG 和 ZIP 已成功生成；未进行 Apple 公证。
-- 真实建模测试使用固定 AI 工具调用，未发送付费 AI 请求。Intel Mac 与 Windows 未做本机实测。
 
 ### 房屋几何关系与功能分区
 

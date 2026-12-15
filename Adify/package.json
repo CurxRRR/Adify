@@ -1,7 +1,7 @@
 {
   "name": "adify",
   "version": "0.1.0",
-  "description": "Adify：Rhino、Blender、AutoCAD 与 SolidWorks 的本地建模助手",
+  "description": "Adify 创作画布与本地建模助手",
   "private": true,
   "main": "electron/main.mjs",
   "engines": {
@@ -20,6 +20,7 @@
     "brep:setup": "node scripts/setup-brep.mjs",
     "brep:check": "node scripts/test-brep-live.mjs",
     "canvas:check": "node scripts/canvas-smoke.mjs",
+    "interface:check": "node scripts/interface-design-smoke.mjs",
     "electron:dev": "node scripts/electron-dev.mjs",
     "electron:renderer": "vite build --config vite.electron.config.ts",
     "electron:smoke": "node scripts/electron-smoke.mjs",
@@ -30,7 +31,7 @@
     "start": "wrangler dev --config dist/server/wrangler.json",
     "lint": "oxlint",
     "format": "oxfmt",
-    "test": "node --test bridge/*.test.mjs electron/*.test.mjs scripts/job-result.test.mjs scripts/model-framing.test.mjs scripts/video-selection.test.mjs scripts/gesture-control.test.mjs scripts/workflow-canvas.test.mjs scripts/asset-manager.test.mjs",
+    "test": "node --test bridge/*.test.mjs electron/*.test.mjs scripts/job-result.test.mjs scripts/model-framing.test.mjs scripts/video-selection.test.mjs scripts/gesture-control.test.mjs scripts/workflow-canvas.test.mjs scripts/interface-design.test.mjs scripts/asset-manager.test.mjs",
     "electron:build:mac": "npm run electron:renderer && electron-builder --mac",
     "electron:build:win": "npm run electron:renderer && electron-builder --win nsis"
   },
