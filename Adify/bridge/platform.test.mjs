@@ -79,8 +79,8 @@ void test('Packaged Mac config and models live outside the application bundle; d
   const result = desktopDirectories(options);
   assert.equal(result.configFile, path.join(options.userData, '.env.local'));
   assert.equal(result.modelDirectory, path.join(options.userData, 'models'));
-  const development = desktopDirectories({ ...options, projectRoot: '/workspace/sarva-bhava/Adify', isPackaged: false });
-  assert.equal(development.workspace, path.resolve('/workspace/sarva-bhava'));
+  const development = desktopDirectories({ ...options, projectRoot: '/workspace/Bhava/Adify', isPackaged: false });
+  assert.equal(development.workspace, path.resolve('/workspace/Bhava'));
   const overrides = desktopDirectories({ ...options, environment: { MODELING_CONFIG_FILE: '/custom/config', MODELING_MODEL_DIRECTORY: '/custom/models' } });
   assert.equal(overrides.configFile, path.resolve('/custom/config'));
   assert.equal(overrides.modelDirectory, path.resolve('/custom/models'));

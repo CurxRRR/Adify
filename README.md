@@ -1,4 +1,4 @@
-# Adify · 万物生 Sarva Bhava
+# Bhava · 万物生
 
 Adify 是用于整理设计参考和编辑模型的本地桌面应用。可以在画布上连接文字、图像和视频帧，也可以将模型卡片切换到自由视角与四视图。当前界面提供 Interface Design、Architecture Design、Game Design 和 Wearable Design 四种模式。
 

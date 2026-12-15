@@ -2,7 +2,7 @@
 
 摄像头手势窗口：从工作台“手势控制”开启，可旋转、缩放模型预览。[使用与安装说明](GESTURES.md)。
 
-**Adify 是 sarva-bhava 的交互实体。** sarva-bhava 以“万物生”为理念，意为万物生长，旨在连接不同的形态来创造更多形态。Adify 承载人与这一过程的对话，让想法和参考转化为可观察、可修改、可继续生长的模型。项目布局见[仓库首页](../README.md)。
+**Adify 是 Bhava 的桌面应用。** 在这里，你可以用对话和参考图创建模型，在画布上预览、修改和比较设计。项目布局见[仓库首页](../README.md)。
 
 Adify 目前以本地 AI 建模桌面应用的形式运行。使用 Electron、React、TypeScript 和 Three.js，通过本机桥接驱动 Rhino 与 Blender，管理模型资产并同步几何预览。桌面渲染端使用 Vite；浏览器入口使用 Vinext。
 
@@ -147,7 +147,7 @@ npm run brep:check
 
 ## 从源码启动（macOS / Windows）
 
-需要 Node.js **22.13 或更高版本**。在 `sarva-bhava/Adify` 中运行：
+需要 Node.js **22.13 或更高版本**。在 `Bhava/Adify` 中运行：
 
 ```sh
 npm ci
@@ -156,10 +156,10 @@ npm run electron:dev
 
 Windows PowerShell 如限制执行 `npm.ps1`，使用 `npm.cmd` 执行相同命令。新克隆的仓库不含 `node_modules`、安装包、Python 虚拟环境或本地模型库，需要先安装依赖。
 
-在 **sarva-bhava 根目录**将 `.env.example` 复制为 `.env.local`，填写 AI 配置。系统环境变量优先于配置文件。程序只在主进程/桥接端读取密钥；修改配置后完整退出并重新启动桌面应用。
+在 **Bhava 根目录**将 `.env.example` 复制为 `.env.local`，填写 AI 配置。系统环境变量优先于配置文件。程序只在主进程/桥接端读取密钥；修改配置后完整退出并重新启动桌面应用。
 
 ```sh
-# 在 sarva-bhava 根目录执行；已有配置时不要覆盖
+# 在 Bhava 根目录执行；已有配置时不要覆盖
 cp -n .env.example .env.local
 ```
 
@@ -185,8 +185,8 @@ Adify 的建模流程无需安装 `blender-mcp-main` 或手动启动 Blender MCP
 ### Rhino 8 或更新版本
 
 1. 安装 Rhino 并完成许可激活，安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 和 [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)。
-2. 在 `sarva-bhava/rhinomcp/server` 运行 `uv sync --frozen --extra validation`。
-3. 关闭 Rhino，在 `sarva-bhava/rhinomcp/plugin` 运行 `bash install.sh`。脚本编译并复制完整插件和依赖到用户插件目录。
+2. 在 `Bhava/rhinomcp/server` 运行 `uv sync --frozen --extra validation`。
+3. 关闭 Rhino，在 `Bhava/rhinomcp/plugin` 运行 `bash install.sh`。脚本编译并复制完整插件和依赖到用户插件目录。
 4. 首次安装按脚本提示在 Rhino 中注册 `.rhp` 插件，打开一个文档并运行 `mcpstart`。更新插件后需重启 Rhino。
 
 使用 Homebrew 的开发机可运行 `brew install uv dotnet@8` 安装开发工具。需要运行 Python 测试时，在服务目录使用 `uv sync --frozen --extra dev`，再运行 `.venv/bin/python -m pytest tests -q`。
@@ -196,8 +196,8 @@ Adify 的建模流程无需安装 `blender-mcp-main` 或手动启动 Blender MCP
 ```dotenv
 RHINO_EXE="/Applications/Rhino 8.app"
 # 默认源码工作区无需下面两项；Mac 安装包连接外部服务时需设置服务器目录。
-# RHINO_MCP_SERVER_DIRECTORY="/absolute/path/sarva-bhava/rhinomcp/server"
-# RHINO_MCP_PYTHON="/absolute/path/sarva-bhava/rhinomcp/server/.venv/bin/python"
+# RHINO_MCP_SERVER_DIRECTORY="/absolute/path/Bhava/rhinomcp/server"
+# RHINO_MCP_PYTHON="/absolute/path/Bhava/rhinomcp/server/.venv/bin/python"
 ```
 
 Mac 使用 `.venv/bin/python`，Windows 使用 `.venv/Scripts/python.exe`；`RHINO_MCP_PYTHON` 可覆盖解释器路径。通过 `uv sync` 安装的虚拟环境不可从 Windows 直接复制到 Mac。
@@ -214,7 +214,7 @@ Rhino Python 服务同样先运行 `uv sync --frozen --extra validation`。C# �
 
 | 运行方式 | 默认配置文件 | 默认模型库 |
 | --- | --- | --- |
-| 源码开发 | `sarva-bhava/.env.local` | `sarva-bhava/models/` |
+| 源码开发 | `Bhava/.env.local` | `Bhava/models/` |
 | macOS 安装包 | `~/Library/Application Support/Adify Workspace/.env.local` | 同目录下的 `models/` |
 | Windows 安装包 | 程序所在目录的 `.env.local` | 同目录下的 `models/` |
 
