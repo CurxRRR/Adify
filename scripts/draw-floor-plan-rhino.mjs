@@ -11,7 +11,7 @@ import { readLlmConfig } from '../bridge/llm-config.mjs';
 import { connectRhinoMcp, mcpFailure, mcpText } from '../bridge/rhino-mcp.mjs';
 import { findModelingApplication, modelingLaunchCommand } from '../bridge/platform.mjs';
 
-const workspace = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const workspace = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sampleDirectory = path.join(workspace, 'test-sample');
 const imageArgument = process.argv.indexOf('--image');
 if (imageArgument >= 0 && !process.argv[imageArgument + 1]) throw new Error('--image 需要原始图片路径');

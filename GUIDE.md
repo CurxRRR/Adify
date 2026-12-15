@@ -2,7 +2,7 @@
 
 摄像头手势窗口：从工作台“手势控制”开启，可旋转、缩放模型预览。[使用与安装说明](GESTURES.md)。
 
-**Adify 是 Bhava 的桌面应用。** 在这里，你可以用对话和参考图创建模型，在画布上预览、修改和比较设计。项目布局见[仓库首页](../README.md)。
+在 Adify 中，你可以用对话和参考图创建模型，在画布上预览、修改和比较设计。项目布局见[仓库首页](README.md)。
 
 Adify 目前以本地 AI 建模桌面应用的形式运行。使用 Electron、React、TypeScript 和 Three.js，通过本机桥接驱动 Rhino 与 Blender，管理模型资产并同步几何预览。桌面渲染端使用 Vite；浏览器入口使用 Vinext。
 
@@ -130,14 +130,14 @@ node scripts/draw-floor-plan-rhino.mjs --image /path/to/original.jpg --plan-only
 
 在软件对话区选择 **BRep** 后提交自然语言指令。当前工具覆盖盒体、球体、圆柱、圆锥、圆环，以及布尔并集 / 差集 / 交集、圆角、平移、旋转、缩放、命名和颜色。长度统一为毫米，Z 轴向上；几何运算在独立 Python 进程中执行，预览由真实实体网格化生成。
 
-Windows / Linux 可用 Python 3.12 与 `usd-brep==1.0.1`。安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 后，在 `Adify/` 执行：
+Windows / Linux 可用 Python 3.12 与 `usd-brep==1.0.1`。安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 后，在仓库根目录执行以下命令。
 
 ```sh
 npm run brep:setup
 npm run brep:check
 ```
 
-源码模式自动使用 `Adify/.venv/Scripts/python.exe`（Windows）或 `Adify/.venv/bin/python`。安装包不包含 Python 内核；使用安装包或其他环境时，在 `.env.local` 中设置 `BREP_PYTHON` 为已能导入 `usd_brep` 的解释器绝对路径。Windows 还需 Microsoft Visual C++ 运行库。macOS 预编译包暂未覆盖，需要自行构建兼容运行时；请单独验证目标平台的 BRep 运行环境。
+源码模式自动使用 `.venv/Scripts/python.exe`（Windows）或 `.venv/bin/python`。安装包不包含 Python 内核；使用安装包或其他环境时，在 `.env.local` 中设置 `BREP_PYTHON` 为已能导入 `usd_brep` 的解释器绝对路径。Windows 还需 Microsoft Visual C++ 运行库。macOS 预编译包暂未覆盖，需要自行构建兼容运行时；请单独验证目标平台的 BRep 运行环境。
 
 每次成功操作原子保存 `.adbrep`：这是 Adify 工程格式，内含原生 SMLib 实体、显示网格与最近操作记录，可在模型库导入、预览和继续编辑。最终保存还会生成同目录的 `.adbrep.usda` 标准 USD 网格文件，单位为毫米。原生实体用于后续精确建模；USD 网格用于显示交换，不包含完整参数化特征树。
 
@@ -147,7 +147,7 @@ npm run brep:check
 
 ## 从源码启动（macOS / Windows）
 
-需要 Node.js **22.13 或更高版本**。在 `Bhava/Adify` 中运行：
+需要 Node.js **22.13 或更高版本**。在 Adify 仓库根目录运行以下命令。
 
 ```sh
 npm ci
@@ -156,10 +156,10 @@ npm run electron:dev
 
 Windows PowerShell 如限制执行 `npm.ps1`，使用 `npm.cmd` 执行相同命令。新克隆的仓库不含 `node_modules`、安装包、Python 虚拟环境或本地模型库，需要先安装依赖。
 
-在 **Bhava 根目录**将 `.env.example` 复制为 `.env.local`，填写 AI 配置。系统环境变量优先于配置文件。程序只在主进程/桥接端读取密钥；修改配置后完整退出并重新启动桌面应用。
+在 **Adify 根目录**将 `.env.example` 复制为 `.env.local`，填写 AI 配置。系统环境变量优先于配置文件。程序只在主进程/桥接端读取密钥；修改配置后完整退出并重新启动桌面应用。
 
 ```sh
-# 在 Bhava 根目录执行；已有配置时不要覆盖
+# 在仓库根目录执行，保留已有配置
 cp -n .env.example .env.local
 ```
 
@@ -180,24 +180,24 @@ BLENDER_EXE="/Applications/Blender.app"
 # 或 BLENDER_EXE="/Applications/Blender.app/Contents/MacOS/blender"
 ```
 
-Adify 的建模流程无需安装 `blender-mcp-main` 或手动启动 Blender MCP。它直接启动 Blender 的可执行文件，为每个受管工程分配本地端口，并写入预览。Mac 使用系统窗口管理，不执行 Windows 的 PowerShell 窗口平铺。
+Adify 的建模流程无需另装 Blender MCP 插件或手动启动服务。它直接启动 Blender 的可执行文件，为每个受管工程分配本地端口，并写入预览。Mac 使用系统窗口管理，不执行 Windows 的 PowerShell 窗口平铺。
 
 ### Rhino 8 或更新版本
 
 1. 安装 Rhino 并完成许可激活，安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 和 [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)。
-2. 在 `Bhava/rhinomcp/server` 运行 `uv sync --frozen --extra validation`。
-3. 关闭 Rhino，在 `Bhava/rhinomcp/plugin` 运行 `bash install.sh`。脚本编译并复制完整插件和依赖到用户插件目录。
+2. 在仓库根目录运行 `npm run rhino:setup`。
+3. 关闭 Rhino，在 `rhinomcp/plugin` 运行 `bash install.sh`。脚本编译并复制完整插件和依赖到用户插件目录。
 4. 首次安装按脚本提示在 Rhino 中注册 `.rhp` 插件，打开一个文档并运行 `mcpstart`。更新插件后需重启 Rhino。
 
-使用 Homebrew 的开发机可运行 `brew install uv dotnet@8` 安装开发工具。需要运行 Python 测试时，在服务目录使用 `uv sync --frozen --extra dev`，再运行 `.venv/bin/python -m pytest tests -q`。
+使用 Homebrew 的开发机可运行 `brew install uv dotnet@8` 安装开发工具。本仓库的集成检查从根目录运行 `npm run integrations:check`。
 
 自动发现 `/Applications` 与 `~/Applications` 中的 Rhino 应用；自定义位置使用：
 
 ```dotenv
 RHINO_EXE="/Applications/Rhino 8.app"
 # 默认源码工作区无需下面两项；Mac 安装包连接外部服务时需设置服务器目录。
-# RHINO_MCP_SERVER_DIRECTORY="/absolute/path/Bhava/rhinomcp/server"
-# RHINO_MCP_PYTHON="/absolute/path/Bhava/rhinomcp/server/.venv/bin/python"
+# RHINO_MCP_SERVER_DIRECTORY="/absolute/path/Adify/rhinomcp/server"
+# RHINO_MCP_PYTHON="/absolute/path/Adify/rhinomcp/server/.venv/bin/python"
 ```
 
 Mac 使用 `.venv/bin/python`，Windows 使用 `.venv/Scripts/python.exe`；`RHINO_MCP_PYTHON` 可覆盖解释器路径。通过 `uv sync` 安装的虚拟环境不可从 Windows 直接复制到 Mac。
@@ -208,13 +208,13 @@ Adify 在 Rhino 尚未连接时通过 macOS LaunchServices 启动，并传入 `-
 
 自动搜索 `Program Files` 下的 Rhino 和 `Blender Foundation`，Blender 按版本号从高到低查找。也可设置 `RHINO_EXE` / `BLENDER_EXE` 为 `.exe` 的绝对路径。
 
-Rhino Python 服务同样先运行 `uv sync --frozen --extra validation`。C# 插件使用 `dotnet build rhinomcp/plugin/rhinomcp.sln --configuration Release` 编译，并按 [RhinoMCP 安装说明](../rhinomcp/README.zh-CN.md)注册插件；不能使用 Mac 专用的 `install.sh`。
+在根目录运行 `npm run rhino:setup` 安装 Python 服务，再运行 `npm run rhino:build` 编译 C# 插件。按 [RhinoMCP 安装说明](rhinomcp/README.zh-CN.md)注册插件，并在测试文档中运行 `mcpstart`。
 
 ## 配置和数据目录
 
 | 运行方式 | 默认配置文件 | 默认模型库 |
 | --- | --- | --- |
-| 源码开发 | `Bhava/.env.local` | `Bhava/models/` |
+| 源码开发 | `.env.local` | `models/` |
 | macOS 安装包 | `~/Library/Application Support/Adify Workspace/.env.local` | 同目录下的 `models/` |
 | Windows 安装包 | 程序所在目录的 `.env.local` | 同目录下的 `models/` |
 
@@ -225,6 +225,8 @@ Mac 的 `.app` / DMG 内不写入配置、模型或会话数据。安装包只�
 ## 构建和验证
 
 ```sh
+npm run integrations:check        # 检查建模组件，不打开用户工程
+npm run blender:check             # 在后台 Blender 新场景中检查摘要与只读行为
 npm test                          # 离线回归，不调用付费 AI 或建模软件
 npm run lint                      # 全项目 lint
 npx tsc --noEmit                   # TypeScript 类型检查
@@ -290,13 +292,7 @@ node scripts/test-rhino-local-live.mjs "/absolute/path/from/prepare.3dm"
 
 验证：`node --test bridge/blender-agent.test.mjs`；`node scripts/test-blender-live.mjs` 会使用固定工具调用在本机 Blender 中创建测试模型，验证逐步预览和文件重新打开；`node scripts/test-blender-animation-live.mjs` 进一步验证骨架、自动权重、姿态关键帧和布料缓存烘焙。实时测试都不调用付费 AI 接口，测试文件保存在 `outputs/`，测试完成后关闭测试创建的 Blender 窗口。
 
-Electron 主进程会检测以下本机端口：
-
-- Rhino MCP：`127.0.0.1:1999`
-- Blender MCP：`127.0.0.1:9876`
-- AutoCAD、SolidWorks：当前显示为等待适配器。
-
-Rhino 使用 RhinoMCP 逐步执行，Blender 使用独立任务的 MCP 连接（自动分配本地端口）。AutoCAD、SolidWorks 仍只生成方案，不执行建模。
+RhinoMCP 默认连接 `127.0.0.1:1999`。Blender 由 Adify 为每个工程分配本地端口，并按当前受管会话显示连接状态。`get_scene_info` 可快速读取场景名称、对象和材质数量及最多十个对象的样本。需要完整列表或对象 ID 时使用 `get_document_summary`。AutoCAD 和 SolidWorks 当前只生成方案。
 
 Mac 的 Rhino 文档切换使用 LaunchServices，能够重新激活已打开的模型窗口。保存命令补齐文件名确认，并等待磁盘文件更新且稳定后再继续，避免命令已返回但文件仍未写完。
 
@@ -305,7 +301,6 @@ Mac 的 Rhino 文档切换使用 LaunchServices，能够重新激活已打开的
 ```text
 MODELING_BRIDGE_PORT=8765
 RHINO_MCP_PORT=1999
-BLENDER_MCP_PORT=9876
 ```
 
 ### 指令执行与故障恢复

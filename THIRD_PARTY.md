@@ -1,8 +1,27 @@
-# 第三方组件说明
+# Adify 的第三方组件
 
-- `rhinomcp/` 基于 [jingcheng-chen/rhinomcp](https://github.com/jingcheng-chen/rhinomcp)，保留了[上游 MIT 许可证及署名](rhinomcp/LICENSE)。本版本包含本地修改的服务端、C# 插件与接口约定。已省略上游实验、测试集、参考源码目录及 API 说明正文。RhinoScript 查询保留 26 个模块、899 个函数的名称和签名，说明与示例字段为空。安装文档中的上游功能描述以实际包含的文件为准。
-- Adify 的 Blender 运行时位于 `Adify/bridge/`，需单独安装 Blender。仓库不附独立 Blender MCP 项目、示例模型、用户工程或 USD BRep 子模块。
-- Electron、React、Three.js、rhino3dm、MediaPipe 等依赖记录在 `Adify/package-lock.json`。手势运行时、模型和 rhino3dm 浏览器组件由 `Adify/scripts/prepare-gestures.mjs` 准备。具体来源与模型校验见该脚本及 [GESTURES.md](Adify/GESTURES.md)。
-- BRep 使用 `Adify/bridge/brep-requirements.txt` 中列出的 Python 包，Rhino 服务依赖见 `rhinomcp/server/pyproject.toml` 和 uv.lock。
+## RhinoMCP
 
-发布源码前请核实本地改动的来源、图标与 API 索引的授权。分发安装包还要核对随包文件、模型、运行时和依赖各自的许可证与署名要求。
+`rhinomcp/` 来自 [jingcheng-chen/rhinomcp](https://github.com/jingcheng-chen/rhinomcp)。保留[MIT 许可证和署名](rhinomcp/LICENSE)，随库维护经过本地修改的 Python 服务、C# 插件和协议定义。依赖见 [pyproject.toml](rhinomcp/server/pyproject.toml) 与 [uv.lock](rhinomcp/server/uv.lock)。
+
+本副本省略上游实验、测试集、参考源码目录及 API 说明正文。RhinoScript 索引保留 26 个模块、899 个函数的名称和签名，说明和示例字段为空。使用时以[本地安装说明](rhinomcp/README.zh-CN.md)为准。
+
+## Blender MCP
+
+[Blender 运行时](bridge/blender-runtime.py)的 `get_scene_info` 参考并适配了本仓库历史快照 `736a302` 中的 `blender-mcp-main` 1.9.1 接口，保留该版本的 [MIT 许可证与 Siddharth Ahuja 署名](licenses/blender-mcp/LICENSE)。该声明仅针对采用的历史版本。[上游项目](https://github.com/ahujasid/mcp-for-blender)有自己的版本和授权条款。
+
+Adify 通过[自带的工具接口](bridge/blender-mcp.mjs)读取场景名称、对象与材质数量，以及最多十个对象的名称、类型和位置。仓库没有附带 Blender 程序、独立的上游服务、遥测或第三方素材下载器。
+
+## USD BRep
+
+[内核依赖](bridge/brep-requirements.txt)固定为 [usd-brep 1.0.1](https://pypi.org/project/usd-brep/1.0.1/)，由 `npm run brep:setup` 安装。仓库保留 [Adify 的 Python 适配代码](bridge/brep-runtime.py)，不随源码分发内核二进制文件或旧 Git 子模块。
+
+[NVIDIA 上游源码](https://github.com/NVIDIA-Omniverse/usd-brep)列出 Apache-2.0，所用 Python 发行包还列出 LicenseRef-TOST-1.0、BSD-2-Clause、BSD-3-Clause、MIT 和 BSL-1.0。分发前应核对该发行包内的 `LICENSE` 和 `THIRD_PARTY_NOTICES.md`，尤其是原生库及其再分发条款。
+
+## 桌面与浏览器组件
+
+Electron、React、Three.js、rhino3dm、MediaPipe 等依赖记录在 [package-lock.json](package-lock.json)。[资源准备脚本](scripts/prepare-gestures.mjs)负责准备手势运行时、模型和 rhino3dm 浏览器组件。来源与校验方式见该脚本和[手势控制](GESTURES.md)。
+
+## 发布前核对
+
+自有代码尚未指定开源许可证。公开源码前请核实本地改动的来源、图标与 API 索引的授权。分发安装包时还要逐项核对随包模型、运行时、二进制依赖的许可与署名要求。不要把工作目录中的密钥、模型、备份或用户工程打入源码包。

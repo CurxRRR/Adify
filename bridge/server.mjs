@@ -28,7 +28,7 @@ const allowedOrigins = new Set([
 
 const software = [
   { id: 'brep', name: 'BRep', port: null, adapter: 'USD BRep' },
-  { id: 'blender', name: 'Blender', port: Number(runtimeEnvironment.BLENDER_MCP_PORT || 9876), adapter: 'Blender MCP' },
+  { id: 'blender', name: 'Blender', port: null, adapter: 'Adify Blender MCP' },
   { id: 'autocad', name: 'AutoCAD', port: null, adapter: null },
   { id: 'solidworks', name: 'SolidWorks', port: null, adapter: null },
   { id: 'rhino', name: 'Rhino', port: Number(runtimeEnvironment.RHINO_MCP_PORT || 1999), adapter: 'RhinoMCP' },
@@ -70,12 +70,17 @@ export async function getStatuses() {
       if (!app.adapter) {
         return { ...app, state: 'setup', detail: '等待安装本机适配器' };
       }
-      const managedBlender = app.id === 'blender' && hasBlenderSession();
-      const connected = managedBlender || await probePort(app.port);
+      if (app.id === 'blender') {
+        // Each task has its own endpoint. A separate add-on on port 9876 is not an Adify session.
+        return hasBlenderSession()
+          ? { ...app, state: 'connected', detail: 'Blender MCP · 独立任务已连接' }
+          : { ...app, state: 'offline', detail: 'Blender MCP · 创建或打开模型时启动' };
+      }
+      const connected = await probePort(app.port);
       return {
         ...app,
         state: connected ? 'connected' : 'offline',
-        detail: managedBlender ? 'Blender MCP · 独立任务已连接' : connected ? `${app.adapter} · 端口 ${app.port}` : `${app.adapter} 未启动 · 端口 ${app.port}`,
+        detail: connected ? `${app.adapter} · 端口 ${app.port}` : `${app.adapter} 未启动 · 端口 ${app.port}`,
       };
     }),
   );

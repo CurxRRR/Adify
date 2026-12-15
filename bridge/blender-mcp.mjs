@@ -32,6 +32,7 @@ const keyframe = schema({
   scale,
 }, ['frame']);
 export const blenderTools = [
+  { name: 'get_scene_info', description: 'Read scene name, object and material counts, and up to ten sample objects. For IDs or the complete list use get_document_summary.', inputSchema: schema({}) },
   { name: 'get_document_summary', description: 'Read this Blender task document, its units and all actual object IDs, dimensions and bounds.', inputSchema: schema({}) },
   { name: 'get_object_info', description: 'Inspect an existing Blender object by its returned ID.', inputSchema: schema({ id: { type: 'string' } }, ['id']) },
   { name: 'create_object', description: 'Create one Blender object. Primitives use center and full dimensions. MESH accepts local-space vertices and polygon faces for custom geometry. Returns real object ID and bounds; saves the blend file and updates the live preview.', inputSchema: schema({

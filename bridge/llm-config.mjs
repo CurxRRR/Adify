@@ -10,14 +10,12 @@ function timeoutValue(value, fallback) {
 // Read only in the Node bridge. Never import credentials into the renderer.
 export function readLocalEnvironment(environment = process.env) {
   const values = {};
-  const files = [new URL('../../.env.local', import.meta.url), new URL('../.env.local', import.meta.url)];
-  if (environment.MODELING_CONFIG_FILE) files.push(environment.MODELING_CONFIG_FILE);
-  for (const file of files) {
-    try {
-      Object.assign(values, parseEnv(readFileSync(file, 'utf8')));
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw new Error('无法读取本地 AI 配置');
-    }
+  // Read one workspace only. A sibling application's credentials must not leak in.
+  const file = environment.MODELING_CONFIG_FILE || new URL('../.env.local', import.meta.url);
+  try {
+    Object.assign(values, parseEnv(readFileSync(file, 'utf8')));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw new Error('无法读取本地 AI 配置');
   }
   Object.assign(values, environment);
   return values;

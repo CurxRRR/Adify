@@ -32,6 +32,16 @@ await test('Blender feeds real tool results into the next turn and verifies the 
   assert.ok(f.closed());
 });
 
+await test('the compact Blender MCP scene summary is available without counting it as an edit', async () => {
+  const f = fixture([[action('get_scene_info', {})], [action('create_object', { type: 'BOX', name: 'Cube' })], [final]],
+    name => text(name === 'get_scene_info' ? { name: 'Studio', object_count: 12, objects: [], materials_count: 4 }
+      : name === 'save_document' ? { saved: true, object_count: 13 } : { success: true, id: 'new-id' }));
+  const result = await runBlenderAgent({ prompt: 'Inspect the scene and add a box' }, f.options);
+  assert.ok(f.requests[0].tools.some(tool => tool.name === 'get_scene_info'));
+  assert.ok(f.requests[1].input.some(item => item.type === 'function_call_output' && item.output.includes('Studio')));
+  assert.equal(result.executedCount, 1);
+});
+
 await test('unknown mutation outcome stops without retrying', async () => {
   const f = fixture([[action('create_object', { type: 'BOX', name: 'Cube' })]], name => name === 'create_object' ? { ...text({ outcomeUnknown: true }), isError: true } : text({}));
   await assert.rejects(runBlenderAgent({ prompt: 'Create' }, f.options), /未确认执行结果/);

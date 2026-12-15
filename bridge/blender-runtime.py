@@ -1,6 +1,7 @@
 """Adify's per-document Blender bridge. All bpy operations run on the main thread."""
 import bpy
 import hashlib
+from itertools import islice
 import json
 import math
 import os
@@ -529,12 +530,33 @@ def persist(save=True):
     return data
 
 
+def scene_info():
+    """Read Blender MCP's compact scene summary without assigning object IDs.
+
+    Adapted from the archived Blender MCP 1.9.1 get_scene_info interface.
+    Copyright (c) 2025 Siddharth Ahuja. See licenses/blender-mcp/LICENSE.
+    """
+    scene = bpy.context.scene
+    return {
+        'name': scene.name,
+        'object_count': len(scene.objects),
+        'materials_count': len(bpy.data.materials),
+        'objects': [
+            {'name': obj.name, 'type': obj.type,
+             'location': [round(float(value), 2) for value in obj.location]}
+            for obj in islice(scene.objects, 10)
+        ],
+    }
+
+
 def dispatch(command):
     if command.get('token') != TOKEN:
         raise ValueError('Unauthorized document connection')
     if os.path.normcase(bpy.data.filepath) != os.path.normcase(MODEL_FILE):
         raise ValueError('The task window opened another document; modeling has stopped')
     name, args = command.get('name'), command.get('arguments', {})
+    if name == 'get_scene_info':
+        return scene_info()
     if name == 'get_document_summary':
         return {'documentId': DOCUMENT_ID, 'file': os.path.basename(MODEL_FILE), 'units': 'Meters',
                 'object_count': len(bpy.context.scene.objects), 'objects': [info(obj) for obj in bpy.context.scene.objects]}

@@ -9,7 +9,7 @@ const validate = value => validateFloorPlanParameters(value, { requireEvidence: 
 const drawing = value => compileFloorPlan(validate(value));
 
 await test('the old photographed-plan draft cannot silently bypass the new evidence gate', async () => {
-  const file = new URL('../../test-sample/室内平面图人工复核参数.json', import.meta.url);
+  const file = new URL('../test-sample/室内平面图人工复核参数.json', import.meta.url);
   let old;
   try { old = JSON.parse(await readFile(file, 'utf8')); }
   catch (error) { if (error.code !== 'ENOENT') throw error; old = { version: 1 }; }

@@ -2,7 +2,7 @@ import { readLlmConfig } from './llm-config.mjs';
 import { runModelingAgent } from './agent-loop.mjs';
 
 const allowedTools = new Set([
-  'get_document_summary', 'get_object_info', 'create_object', 'modify_object',
+  'get_document_summary', 'get_scene_info', 'get_object_info', 'create_object', 'modify_object',
   'create_armature', 'bind_to_armature', 'set_keyframes', 'configure_cloth', 'bake_cloth',
   'save_document',
 ]);

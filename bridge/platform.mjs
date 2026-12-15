@@ -16,9 +16,9 @@ export function electronRuntimeRelativePath(platform = process.platform) {
 export function desktopDirectories({ projectRoot, isPackaged, executable = process.execPath, userData, platform = process.platform, environment = process.env }) {
   const executableDirectory = path.dirname(executable);
   // A signed /Applications/*.app and mounted DMG are not writable workspaces.
-  const workspace = !isPackaged ? path.resolve(projectRoot, '..')
+  const workspace = !isPackaged ? path.resolve(projectRoot)
     : platform === 'darwin' ? userData
-      : path.basename(executableDirectory) === 'win-unpacked' ? path.resolve(executableDirectory, '../../..') : executableDirectory;
+      : path.basename(executableDirectory) === 'win-unpacked' ? path.resolve(executableDirectory, '../..') : executableDirectory;
   return {
     workspace,
     configFile: environment.MODELING_CONFIG_FILE ? path.resolve(environment.MODELING_CONFIG_FILE) : path.join(workspace, '.env.local'),

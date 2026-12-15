@@ -38,7 +38,7 @@ export function runBrepWorker(input, { signal, python = brepPython(), timeout = 
     const timer = setTimeout(abort, timeout);
     signal?.addEventListener('abort', abort, { once: true });
     const cleanup = () => { clearTimeout(timer); signal?.removeEventListener('abort', abort); };
-    child.on('error', error => { cleanup(); reject(new Error(`BRep 运行时无法启动：${error.message}。请配置 BREP_PYTHON。`)); });
+    child.on('error', error => { cleanup(); reject(new Error(`BRep 运行时无法启动：${error.message}。请配置 BREP_PYTHON。`, { cause: error })); });
     child.stdout.on('data', data => { stdout += data; if (stdout.length > 2 * 1024 * 1024) abort(); });
     child.stderr.on('data', data => { stderr = (stderr + data).slice(-4000); });
     child.stdin.on('error', () => {});

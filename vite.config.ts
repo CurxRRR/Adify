@@ -23,9 +23,14 @@ export default defineConfig(async () => {
 
   return {
     css: { postcss: { plugins: [tailwindcss()] } },
-    server: isCodexSeatbeltSandbox
-      ? { watch: { useFsEvents: false, usePolling: true } }
-      : undefined,
+    server: {
+      fs: {
+        // The model library and private migration data live beside the app.
+        deny: ['.env', '.env.*', '*.{crt,pem,key,pfx,p12}', '**/.git/**', '**/.local/**',
+          '**/.venv/**', '**/models/**', '**/outputs/**', '**/test-sample/**', '**/work/**'],
+      },
+      watch: isCodexSeatbeltSandbox ? { useFsEvents: false, usePolling: true } : undefined,
+    },
     plugins: [
       vinext(),
       sites(),

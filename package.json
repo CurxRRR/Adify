@@ -17,6 +17,10 @@
     "dev": "vinext dev",
     "local": "node scripts/start-local.mjs",
     "bridge": "node bridge/server.mjs",
+    "integrations:check": "node scripts/check-integrations.mjs",
+    "rhino:setup": "uv sync --project rhinomcp/server --frozen --extra validation",
+    "rhino:build": "dotnet build rhinomcp/plugin/rhinomcp.sln --configuration Release",
+    "blender:check": "node scripts/test-blender-scene.mjs",
     "brep:setup": "node scripts/setup-brep.mjs",
     "brep:check": "node scripts/test-brep-live.mjs",
     "canvas:check": "node scripts/canvas-smoke.mjs",
@@ -93,6 +97,9 @@
     "files": [
       "electron/**/*",
       "bridge/**/*",
+      "licenses/**/*",
+      "rhinomcp/LICENSE",
+      "THIRD_PARTY.md",
       "dist-electron/renderer/**/*",
       "package.json"
     ],
@@ -101,7 +108,7 @@
       "target": [
         "nsis"
       ],
-      "artifactName": "ModelingConsole-${version}-${arch}.${ext}"
+      "artifactName": "Adify-${version}-${arch}.${ext}"
     },
     "nsis": {
       "oneClick": false,
