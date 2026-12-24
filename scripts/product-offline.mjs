@@ -8,6 +8,7 @@ import { primitiveCases } from '../lib/primitive-cases.ts';
 
 const source = 'dist-product/adify';
 const output = 'dist-product/portable';
+const license = await readFile(join(source, 'LICENSE.txt'), 'utf8');
 await mkdir(output, { recursive: true });
 const cssFile = (await readdir(join(source, 'assets'))).find((f) =>
   f.endsWith('.css'),
@@ -52,6 +53,8 @@ for (const [id, name, title] of [
   ['pump', 'Adify.html', 'Adify 工作台 · M4 工业离心泵'],
 ]) {
   const page = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'"><title>${title}</title><style>${css}</style></head><body data-starter="${id}"><div id="root"></div><script>${script}</script></body></html>`;
-  await writeFile(join(output, name), page);
-  console.log('Standalone:', name, page.length);
+  // Keep the notice with the standalone document, even when copied on its own.
+  const standalone = page.replace('<head>', () => `<head><!--\n${license}-->`);
+  await writeFile(join(output, name), standalone);
+  console.log('Standalone:', name, standalone.length);
 }

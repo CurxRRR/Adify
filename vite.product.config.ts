@@ -16,6 +16,7 @@ export default defineConfig({
     {
       name: 'adify-product-assets',
       async writeBundle() {
+        await cp('LICENSE', resolve(destination, 'LICENSE.txt'));
         await cp('public/primitive-cases', resolve(destination, 'primitive-cases'), { recursive: true });
       },
     },

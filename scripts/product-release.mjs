@@ -46,6 +46,7 @@ try {
       'dist-electron/renderer',
       'bridge',
       'electron',
+      'LICENSE',
       'licenses',
       'rhinomcp/LICENSE',
       'THIRD_PARTY.md',

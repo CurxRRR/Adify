@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "用自然语言设计参数化 3D 模型，对比结构方案，调整参数，回放建模过程。",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "main": "electron/main.mjs",
   "engines": {
     "node": ">=22.13.0"
@@ -104,6 +105,7 @@
     "files": [
       "electron/**/*",
       "bridge/**/*",
+      "LICENSE",
       "licenses/**/*",
       "rhinomcp/LICENSE",
       "THIRD_PARTY.md",

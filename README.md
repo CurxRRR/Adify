@@ -38,4 +38,8 @@ npm run product:offline
 
 ## 许可
 
-Adify 自有代码尚未指定开源许可证。第三方组件保留各自的许可与署名。
+Adify 自有代码和原创内容采用 [MIT + NO CLAUDE（MITNC-1.0）](./LICENSE)。这是**源码可见（Source Available）**许可，不是标准 MIT 或 OSI 认可的开源许可。
+
+本许可不向 Anthropic、其关联方及第 2 条定义的其他被排除方授权，包括抓取、训练、蒸馏和评测。独立用户为自身、非 Anthropic 目的仍可自行选择开发工具。再分发时须保留许可声明和第 2 条的限制。
+
+完整条款以 [LICENSE](./LICENSE) 为准。[第三方组件](./THIRD_PARTY.md)保留各自的许可与署名。

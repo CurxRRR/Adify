@@ -1,5 +1,7 @@
 # Adify 的第三方组件
 
+仓库根目录的 [MIT + NO CLAUDE（MITNC-1.0）](./LICENSE) 适用于 Adify 自有代码和原创内容。下列第三方组件仍按各自的许可证授权，不对上游作品追加限制。
+
 ## RhinoMCP
 
 `rhinomcp/` 来自 [jingcheng-chen/rhinomcp](https://github.com/jingcheng-chen/rhinomcp)。保留[MIT 许可证和署名](rhinomcp/LICENSE)，随库维护经过本地修改的 Python 服务、C# 插件和协议定义。依赖见 [pyproject.toml](rhinomcp/server/pyproject.toml) 与 [uv.lock](rhinomcp/server/uv.lock)。
@@ -24,4 +26,4 @@ Electron、React、Three.js、rhino3dm、MediaPipe 等依赖记录在 [package-l
 
 ## 发布前核对
 
-自有代码尚未指定开源许可证。公开源码前请核实本地改动的来源、图标与 API 索引的授权。分发安装包时还要逐项核对随包模型、运行时、二进制依赖的许可与署名要求。不要把工作目录中的密钥、模型、备份或用户工程打入源码包。
+再分发 Adify 时请保留根目录的许可声明与第 2 条限制，以及适用的第三方许可和署名。分发安装包时请核对图标、API 索引、随包模型、运行时和二进制依赖的授权范围。不要把工作目录中的密钥、备份或用户工程打入源码包。
