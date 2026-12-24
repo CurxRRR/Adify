@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readLocalEnvironment } from './llm-config.mjs';
+import { ASTRA_MODEL, readLocalEnvironment } from './llm-config.mjs';
 import { validateModelingReferences } from './model-references.mjs';
 import { designModePrompt } from './design-modes.mjs';
 
@@ -95,9 +95,13 @@ async function textRequest(task, prompt, references, options) {
     parts.push({ type: 'image_url', image_url: { url: reference.imageUrl } });
   }
   const payload = config.protocol === 'responses'
-    ? { model: config.model, store: false, instructions, input: [{ role: 'user', content: parts.map(part => part.type === 'text' ? { type: 'input_text', text: part.text } : { type: 'input_image', image_url: part.image_url.url }) }], max_output_tokens: 4096 }
+    ? { model: config.model, store: false, instructions, input: [{ role: 'user', content: parts.map(part => part.type === 'text' ? { type: 'input_text', text: part.text } : { type: 'input_image', image_url: part.image_url.url }) }], max_output_tokens: 4096,
+        ...(config.model === ASTRA_MODEL ? { stream: false, reasoning: { effort: 'low' } } : {}) }
     : { model: config.model, stream: false, messages: [{ role: 'system', content: instructions }, { role: 'user', content: parts }], max_tokens: 4096 };
   const result = await requestJson(config, payload, options);
+  if (config.model === ASTRA_MODEL && result.model !== ASTRA_MODEL) {
+    throw new Error('接口未确认 GPT-6.3 Astra，已停止处理。');
+  }
   const text = config.protocol === 'responses'
     ? result.output?.flatMap(item => item.content || []).filter(part => part.type === 'output_text').map(part => part.text).join('\n')
     : result.choices?.[0]?.message?.content;

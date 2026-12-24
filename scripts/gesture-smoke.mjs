@@ -12,7 +12,8 @@ try {
   const result = await window.webContents.executeJavaScript(`(async () => {
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     const button = text => [...document.querySelectorAll('button')].find(el => el.textContent.trim() === text);
-    for (let i = 0; i < 50 && !button('手势控制'); i++) await wait(100);
+    for (let i = 0; i < 50 && !button('设置'); i++) await wait(100);
+    button('设置').click(); await wait(100);
     button('手势控制').click(); await wait(150);
     button('开启摄像头').click();
     for (let i = 0; i < 300; i++) {

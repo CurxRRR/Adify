@@ -1,0 +1,642 @@
+/* The wizard is a modal over the existing card, in the same palette as its host. */
+dialog.ps-dialog.mw-dialog,
+.pc-editor dialog.ps-dialog.mw-dialog {
+  width: min(890px, calc(100vw - 32px));
+  height: fit-content;
+  max-height: calc(100dvh - 36px);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin: auto;
+  inset: 0;
+  padding: 0;
+  color: var(--text);
+  background: var(--panel);
+  box-shadow: 0 22px 100px #0008;
+  --mw-line: color-mix(in srgb, var(--text) 15%, var(--panel));
+  --mw-soft: color-mix(in srgb, var(--text) 5%, var(--panel));
+  color-scheme: inherit;
+}
+.mw-dialog::backdrop,
+.pc-editor .mw-dialog::backdrop {
+  background: #060908a6;
+  backdrop-filter: blur(3px);
+}
+.mw-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.ps-dialog.mw-dialog > header,
+.pc-editor .ps-dialog.mw-dialog > header {
+  padding: 11px 21px;
+  min-height: 50px;
+  flex: none;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.ps-dialog.mw-dialog > header h2,
+.pc-editor .ps-dialog.mw-dialog h2 {
+  font-size: 15px;
+  letter-spacing: 0.025em;
+}
+.mw-form,
+.mw-questions,
+.mw-preview,
+.mw-field,
+.mw-record,
+.mw-timeline {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  gap: 12px;
+}
+.mw-form {
+  flex: 1 1 auto;
+  gap: 0;
+  font:
+    13px/1.55 'Segoe UI',
+    'Microsoft YaHei UI',
+    sans-serif;
+}
+.mw-progress {
+  display: flex;
+  align-items: center;
+  padding: 15px 22px;
+  gap: 16px;
+  flex: none;
+}
+.mw-progress > div,
+.mw-inline,
+.mw-footer,
+.mw-row,
+.mw-stats,
+.mw-caption,
+.mw-flow > div,
+.mw-panel-head > div,
+.mw-dialog .mw-field b,
+.mw-dialog .mw-preview p {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.mw-progress > div {
+  color: var(--muted-text);
+  font-size: 12px;
+  flex: 1;
+  white-space: nowrap;
+}
+.mw-progress > div:last-child {
+  flex: none;
+}
+.mw-progress > div:not(:last-child)::after {
+  content: '';
+  height: 1px;
+  background: var(--mw-line);
+  flex: 1;
+  margin-left: 8px;
+}
+.mw-progress > div > span {
+  border: 1px solid var(--mw-line);
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font:
+    11px Consolas,
+    monospace;
+}
+.mw-progress > div[aria-current='step'] {
+  color: var(--text);
+  font-weight: 600;
+}
+.mw-progress > div[aria-current='step'] > span {
+  background: var(--primary);
+  border-color: transparent;
+  color: var(--primary-foreground);
+}
+.mw-progress [data-done='true'] span {
+  color: var(--signal);
+}
+.mw-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  padding: 6px 22px 21px;
+  gap: 22px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  min-width: 0;
+  scrollbar-width: thin;
+}
+.mw-form .mw-questions {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  border: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  min-height: max-content;
+}
+.mw-form .mw-field {
+  gap: 7px;
+  font-size: 12px;
+  color: var(--muted-text);
+  min-height: max-content;
+}
+.mw-dialog .mw-field :is(h4, b),
+.mw-dialog .mw-preview > strong {
+  font-size: 13px;
+  color: var(--text);
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.mw-form
+  :is(
+    input:not([type='range'], [type='checkbox'], [type='file']),
+    select,
+    textarea
+  ) {
+  appearance: auto;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  color: var(--text);
+  background: var(--workspace);
+  border: 1px solid var(--mw-line);
+  padding: 8px 10px;
+  border-radius: 5px;
+  min-height: 35px;
+}
+.mw-form textarea {
+  min-height: 79px;
+  resize: vertical;
+}
+.mw-form :is(input[type='checkbox'], input[type='range']) {
+  accent-color: var(--signal);
+  cursor: pointer;
+}
+.mw-form input[type='range'] {
+  width: 100%;
+  margin: 0;
+  height: 19px;
+}
+.mw-form :is(button, select, .mw-upload) {
+  cursor: pointer;
+}
+.mw-form :is(button:disabled, input:disabled) {
+  opacity: 0.55;
+  cursor: default;
+}
+.mw-form :is(button, select, input, textarea):focus-visible {
+  outline: 1px solid var(--signal);
+  outline-offset: 1px;
+}
+.mw-dialog .mw-form :is(button, .mw-upload),
+.pc-editor .mw-record button,
+.pc-editor .mw-panel-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 10px;
+  color: var(--text);
+  border: 1px solid var(--mw-line, var(--pc-line));
+  border-radius: 5px;
+  background: var(--mw-soft, var(--pc-fill));
+  font: inherit;
+  line-height: 1.45;
+}
+.mw-form .mw-row button,
+.mw-form .mw-goals button {
+  flex: 1;
+}
+.mw-dialog .mw-form button[aria-pressed='true'],
+.pc-editor .mw-panel-tabs button[aria-pressed='true'],
+.pc-editor .mw-timeline button[aria-current='step'] {
+  color: var(--signal);
+  background: var(--signal-soft);
+  border-color: color-mix(in srgb, var(--signal) 60%, transparent);
+}
+.mw-dialog .mw-form :is(button, .mw-upload):hover:not(:disabled),
+.mw-record button:hover,
+.pc-editor .mw-panel-tabs button:hover {
+  border-color: var(--signal);
+}
+.mw-dialog .mw-form .mw-main,
+.pc-editor .mw-record .mw-main {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+  border-color: transparent;
+  gap: 7px;
+}
+.mw-dialog .mw-form .mw-minor,
+.pc-editor .ds-panel .mw-all {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--signal);
+  font-size: 11px;
+  align-self: flex-start;
+}
+.mw-form :is(p, small),
+.mw-record small,
+.mw-panel-head small {
+  color: var(--muted-text);
+  font-size: 11px;
+  line-height: 1.6;
+  margin: 0;
+}
+.mw-dialog .mw-form .mw-goals,
+.mw-3,
+.mw-2,
+.mw-checks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+.mw-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.mw-dialog .mw-form .mw-goals button {
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  padding: 10px;
+  gap: 3px;
+  font-weight: 550;
+}
+.mw-dialog .mw-form .mw-goals small {
+  font-size: 11px;
+  font-weight: 400;
+}
+.mw-preview {
+  background: var(--mw-soft);
+  border: 1px solid var(--mw-line);
+  border-radius: 7px;
+  padding: 14px;
+  align-self: start;
+  position: sticky;
+  top: 0;
+  gap: 10px;
+}
+.mw-preview .mw-caption {
+  font-size: 12px;
+  color: var(--muted-text);
+}
+.mw-preview .mw-caption span,
+.mw-flow small:last-child,
+.mw-inline b + input,
+.mw-inline small + button,
+.mw-footer small {
+  margin-left: auto;
+}
+.mw-preview .mw-viewport {
+  height: clamp(146px, 25dvh, 232px);
+  border-radius: 5px;
+  overflow: hidden;
+  border: 1px solid var(--mw-line);
+}
+.mw-stats {
+  font:
+    12px/1.5 'Segoe UI',
+    sans-serif;
+  gap: 11px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.mw-stats span + span {
+  border-left: 1px solid var(--mw-line);
+  padding-left: 11px;
+}
+.mw-blank {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 20px;
+  background: var(--workspace);
+  border-radius: 6px;
+}
+.mw-dialog .mw-blank > svg {
+  width: 32px;
+  height: 32px;
+  color: var(--signal);
+}
+.mw-blank > img {
+  width: 100%;
+  max-height: 210px;
+  object-fit: contain;
+}
+.mw-flow {
+  display: grid;
+  gap: 3px;
+  font-size: 11px;
+  border-block: 1px solid var(--mw-line);
+  padding-block: 8px;
+  max-height: 164px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.mw-flow > span {
+  color: var(--muted-text);
+  margin-bottom: 4px;
+}
+.mw-flow small:first-child {
+  color: var(--signal);
+  font-family: Consolas, monospace;
+}
+.mw-flow small:last-child {
+  white-space: nowrap;
+}
+.mw-dialog .mw-protected {
+  align-items: flex-start !important;
+}
+.mw-footer {
+  padding: 14px 22px;
+  border-top: 1px solid var(--line);
+  flex: none;
+  gap: 11px;
+}
+.mw-dialog .mw-footer button {
+  min-height: 37px;
+  padding: 8px 18px;
+  font-size: 13px;
+}
+.mw-form .mw-error {
+  padding: 8px 22px 12px;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+  max-height: 78px;
+  overflow: auto;
+}
+.mw-form .mw-inline input[type='number'] {
+  width: 88px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.mw-inline button,
+.mw-inline small {
+  white-space: nowrap;
+  flex: none;
+}
+.mw-picker {
+  border: 1px solid var(--mw-line);
+  padding: 8px;
+  display: grid;
+  gap: 8px;
+  border-radius: 5px;
+  min-width: 0;
+}
+.mw-list {
+  display: grid;
+  max-height: 164px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.mw-list label,
+.mw-checks label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px;
+  cursor: pointer;
+  color: var(--text);
+  min-width: 0;
+}
+.mw-checks label {
+  background: var(--mw-soft);
+  border-radius: 4px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.mw-list label:hover {
+  background: var(--signal-soft);
+}
+.mw-list label span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mw-form .mw-upload {
+  position: relative;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.mw-upload input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+}
+.mw-upload:focus-within {
+  outline: 1px solid var(--signal);
+}
+.mw-summary {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.mw-summary > div {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr);
+  gap: 12px;
+  border-bottom: 1px solid var(--mw-line);
+  padding-bottom: 8px;
+}
+.mw-summary dd {
+  overflow-wrap: anywhere;
+  color: var(--text);
+  margin: 0;
+}
+.mw-inventory summary {
+  color: var(--signal);
+  cursor: pointer;
+}
+.mw-inventory ol {
+  margin-top: 6px;
+  max-height: 138px;
+  padding-left: 2em;
+  list-style: decimal;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+.mw-dialog .mw-field.mw-followup,
+.mw-dialog .mw-ai-note {
+  background: var(--signal-soft);
+  padding: 10px;
+  border-radius: 5px;
+}
+.mw-spin {
+  animation: mw-spin 0.9s linear infinite;
+}
+@keyframes mw-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.pc-editor .pc-actions .pc-plan-action {
+  color: var(--signal);
+}
+.mw-panel-head {
+  display: grid;
+  gap: 9px;
+  padding: 11px 10px 0;
+  color: var(--pc-ink);
+  font-size: 12px;
+}
+.mw-panel-head > div {
+  justify-content: space-between;
+  gap: 5px;
+}
+.mw-panel-tabs button {
+  flex: 1;
+  white-space: nowrap;
+}
+.pc-editor .mw-panel-tabs button {
+  font-size: 11px;
+  gap: 4px;
+  padding: 7px 3px;
+  border: 1px solid var(--pc-line);
+}
+.mw-record {
+  padding: 12px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.mw-record p {
+  color: var(--pc-muted);
+  overflow-wrap: anywhere;
+}
+.mw-record .mw-answer p {
+  color: var(--pc-ink);
+  white-space: pre-wrap;
+}
+.mw-answer {
+  border-bottom: 1px solid var(--pc-line);
+  padding-bottom: 8px;
+}
+.mw-timeline {
+  gap: 5px;
+}
+.pc-editor .mw-timeline button {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) max-content;
+  gap: 5px;
+  padding: 9px;
+  text-align: left;
+}
+.mw-timeline b {
+  font-size: 11px;
+  font-weight: 500;
+}
+.mw-timeline span {
+  font:
+    10px Consolas,
+    monospace;
+  color: var(--signal);
+}
+.mw-timeline span svg {
+  width: 12px;
+  height: 12px;
+}
+.pc-editor .mw-all {
+  margin-top: -5px;
+}
+@container (max-width:940px) {
+  .pc-editor .mw-panel-tabs button svg {
+    display: none;
+  }
+}
+@media (max-width: 720px) {
+  .mw-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 6px 14px 14px;
+  }
+  .mw-dialog .mw-preview {
+    position: static;
+    width: 100%;
+    flex: none;
+    min-height: auto;
+  }
+  .mw-dialog .mw-questions {
+    flex: none;
+    min-height: auto;
+    width: 100%;
+  }
+  .mw-dialog .mw-viewport {
+    height: 148px;
+  }
+  .mw-progress {
+    gap: 8px;
+    padding: 12px 14px;
+  }
+  .mw-progress > div {
+    gap: 4px;
+    font-size: 11px;
+  }
+  .mw-progress > div:not(:last-child)::after {
+    margin-left: 0;
+  }
+  .mw-progress > div > span {
+    width: 20px;
+    height: 20px;
+  }
+  .mw-form .mw-checks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mw-dialog .mw-form .mw-goals button {
+    padding: 7px;
+  }
+  .mw-dialog .mw-footer {
+    padding: 11px 14px;
+  }
+  .mw-dialog .mw-footer button {
+    padding: 7px 10px;
+  }
+  .mw-dialog .mw-footer small {
+    font-size: 10px;
+  }
+  .aw-editor .pc-editor .pc-actions .pc-plan-action > span {
+    display: inline;
+  }
+  .aw-editor .pc-editor .pc-actions button[aria-label='部件属性'] > span,
+  .aw-editor .pc-editor .pc-actions button[aria-label='参考融合'] > span {
+    display: none;
+  }
+}
+@media (max-width: 405px) {
+  .mw-dialog .mw-footer small {
+    display: none;
+  }
+  .mw-dialog .mw-footer button:last-child {
+    margin-left: auto;
+  }
+  .mw-dialog .mw-progress > div:not(:last-child)::after {
+    display: none;
+  }
+  .mw-dialog .mw-progress {
+    gap: 5px;
+  }
+  .mw-dialog .mw-form .mw-row {
+    gap: 4px;
+  }
+  .mw-dialog .mw-form .mw-row button {
+    padding: 7px 4px;
+  }
+  .mw-dialog .mw-form .mw-goals small {
+    font-size: 10px;
+  }
+}

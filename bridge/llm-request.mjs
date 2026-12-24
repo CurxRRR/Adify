@@ -1,3 +1,5 @@
+import { ASTRA_MODEL } from './llm-config.mjs';
+
 const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
 const REQUEST_TIMEOUT_MS = 180000;
 const TOTAL_TIMEOUT_MS = 240000;
@@ -145,6 +147,11 @@ export function requestLlmResponse(options) {
 
 // Read and parse inside the retry boundary, so interrupted bodies and malformed
 // JSON cannot strand a modeling job after HTTP headers have already arrived.
-export function requestLlmJson(options) {
-  return requestLlm(options, true);
+export async function requestLlmJson(options) {
+  const result = await requestLlm(options, true);
+  // Verify before any returned tool call reaches a modeling application.
+  if (options.payload.model === ASTRA_MODEL && result?.model !== ASTRA_MODEL) {
+    throw Object.assign(new Error('接口未确认 GPT-6.3 Astra，已停止处理。'), { code: 'MODEL_MISMATCH' });
+  }
+  return result;
 }

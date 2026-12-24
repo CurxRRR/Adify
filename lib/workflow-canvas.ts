@@ -5,7 +5,7 @@ export type CanvasSide = 'top' | 'right' | 'bottom' | 'left';
 export type CanvasAnchor = { side: CanvasSide; offset: number };
 export type ConnectionAnchors = Record<string, { source?: CanvasAnchor; target?: CanvasAnchor }>;
 export type CanvasRect = CanvasPoint & ModelCardSize;
-export type CanvasLayout = { positions: Record<string, CanvasPoint>; viewport: CanvasViewport; links: 'straight' | 'elbow' | 'hidden'; modelSize: ModelCardSize; spatialSize: ModelCardSize; anchors: ConnectionAnchors };
+export type CanvasLayout = { positions: Record<string, CanvasPoint>; viewport: CanvasViewport; links: 'straight' | 'elbow' | 'hidden'; modelSize: ModelCardSize; spatialSize: ModelCardSize; anchors: ConnectionAnchors; primitiveImageIds?: string[] };
 export const DEFAULT_MODEL_SIZE: ModelCardSize = { width: 600, height: 380 };
 export const DEFAULT_SPATIAL_SIZE: ModelCardSize = { width: 640, height: 430 };
 export const modelCardSize = (width: number, height: number): ModelCardSize => ({ width: Math.max(420, Math.min(1400, width)), height: Math.max(280, Math.min(1000, height)) });
@@ -64,6 +64,7 @@ export function readCanvasLayout(raw: string | null): CanvasLayout {
       modelSize: Number.isFinite(value.modelSize?.width) && Number.isFinite(value.modelSize?.height) ? modelCardSize(value.modelSize.width, value.modelSize.height) : DEFAULT_MODEL_SIZE,
       spatialSize: Number.isFinite(value.spatialSize?.width) && Number.isFinite(value.spatialSize?.height) ? spatialCardSize(value.spatialSize.width, value.spatialSize.height) : DEFAULT_SPATIAL_SIZE,
       anchors,
+      ...(Array.isArray(value.primitiveImageIds) ? { primitiveImageIds: [...new Set<string>(value.primitiveImageIds.filter((v:unknown) => typeof v === 'string'))] } : {}),
     };
   } catch { return DEFAULT_CANVAS; }
 }

@@ -8,7 +8,7 @@ import { migrateInterfaceTemplate } from '@/lib/interface-design';
 
 const EMPTY_CARDS: CanvasContent[] = [];
 
-export function useCanvasContent(sessionId: string, designMode?: string, designPreset?: DesignPresetOverrides, initialCards = EMPTY_CARDS) {
+export function useCanvasContent(sessionId: string, designMode?: string, designPreset?: DesignPresetOverrides, initialCards = EMPTY_CARDS, offline = false) {
   const [cards, setCards] = useState<CanvasContent[]>([]);
   const current = useRef(cards);
   const [ready, setReady] = useState(false);
@@ -29,7 +29,7 @@ export function useCanvasContent(sessionId: string, designMode?: string, designP
       const restored = initialCards.some(card => card.interfaceSettings) ? migrateInterfaceTemplate(value, initialCards) : value.length ? value : initialCards;
       current.current = restored; setCards(restored); loaded.current = true; setReady(true);
     }).catch(reason => { if (mounted.current) setError(reason.message); });
-    void getCanvasCapabilities().then(value => { if (mounted.current) setCapabilities(value); }).catch(() => {});
+    if (!offline) void getCanvasCapabilities().then(value => { if (mounted.current) setCapabilities(value); }).catch(() => {});
     const activeRequests = active.current;
     const preserve = () => {
       if (loaded.current) void saveCanvasContent(sessionId, current.current).catch(() => {});
@@ -41,7 +41,7 @@ export function useCanvasContent(sessionId: string, designMode?: string, designP
       window.removeEventListener('pagehide', preserve);
       preserve();
     };
-  }, [sessionId, initialCards]);
+  }, [sessionId, initialCards, offline]);
 
   useEffect(() => {
     if (!ready) return;

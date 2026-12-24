@@ -106,20 +106,27 @@ window.webContents.on('console-message', event => { if (event.level === 'error')
 await window.loadFile(path.join(root, 'dist-electron/renderer/index.html'));
 const execute = script => window.webContents.executeJavaScript(`(async () => { const wait = ms => new Promise(resolve => setTimeout(resolve, ms)); const check = (condition, message) => { if (!condition) throw new Error(message); }; ${script} })()`);
 try {
+  await execute('await wait(700);');
+  await writeFile(path.join(output, 'workspace-start.png'), (await window.webContents.capturePage()).toPNG());
   await execute(`
-    await wait(700);
+    check(document.querySelector('[data-empty-model]') && !document.querySelector('.model-view-layout, .asset-search, [aria-label="生成几何关系与功能块"]'), 'New sessions start without five empty views or unused controls');
     const chat = document.querySelector('[aria-label="Adify对话侧栏"]');
     const library = document.querySelector('[data-testid="asset-manager"]');
+    check(library.classList.contains('asset-manager-collapsed'), 'Empty library starts collapsed');
     const workspace = library.nextElementSibling;
     check(library.getBoundingClientRect().left === 0 && library.getBoundingClientRect().right <= workspace.getBoundingClientRect().left + 1 && workspace.getBoundingClientRect().right <= chat.getBoundingClientRect().left + 1, 'Asset manager is leftmost, canvas in the middle and chat on the right');
+    const settings = document.querySelector('[aria-label="打开设置"], [aria-label="Open settings"]');
+    settings.click(); await wait(100);
     const spatialToggle = document.querySelector('[aria-label="生成几何关系与功能块"]');
     check(spatialToggle?.hasAttribute('data-unchecked') && !document.querySelector('[data-spatial-presentation="panel"]'), 'Spatial generation is off by default and no docked panel is shown');
     spatialToggle.click(); await wait(50);
     check(spatialToggle.hasAttribute('data-checked'), 'Spatial generation requires an explicit user choice');
+    settings.click(); await wait(100);
     const method = document.querySelector('[data-active-method="blender"]');
     check(method && Math.abs(method.getBoundingClientRect().width - chat.getBoundingClientRect().width) < 2, 'Active generation method occupies full chat width');
     check(!document.querySelector('#other-generation-methods'), 'Other methods start collapsed');
     method.click(); await wait(50);
+    check(document.querySelectorAll('#other-generation-methods button[aria-label^="生成方式 "]').length === 2 && !/AutoCAD|SolidWorks/.test(document.querySelector('#other-generation-methods').textContent), 'Only executable platforms are offered');
     document.querySelector('button[aria-label="生成方式 BRep"]').click(); await wait(100);
     check(document.querySelector('[data-active-method="brep"]') && !document.querySelector('#other-generation-methods'), 'Selection promotes BRep and collapses other methods');
     const mode = document.querySelector('select[aria-label="Design mode"]');
@@ -153,6 +160,7 @@ try {
     await wait(100);
     [...document.querySelectorAll('button')].find(button => button.textContent.trim() === '提交空间指令').click();
     for (let i = 0; i < 100 && !document.querySelector('[aria-label="确认建模平台"]'); i++) await wait(50);
+    check(document.querySelectorAll('[aria-label="确认建模平台"] input[type=checkbox]').length === 3, 'Platform confirmation only offers live adapters');
     document.querySelector('[aria-label="确认建模平台"] button:last-of-type').click();
     for (let i = 0; i < 400 && !document.querySelector('[data-canvas-card="model"] [data-object-count="1"]'); i++) await wait(100);
     check(document.querySelectorAll('[data-canvas-card="model"] [data-live-source="brep"][data-object-count="1"]').length === 5, 'Actual BRep geometry reaches the free view and four fixed views');
@@ -160,10 +168,11 @@ try {
     const job = (await window.modelingDesktop.getJobs()).jobs[0];
     check(job.status === 'executed', 'Real geometry task completes: ' + job.message);
     check(document.querySelector('[data-asset-group="domain:uncategorized"] [data-asset-id] .asset-source'), 'Asset hierarchy contains source files');
+    check(!document.querySelector('select[aria-label="资产组织方式"]'), 'Organizing and sorting stay out of the way by default');
+    document.querySelector('button[aria-label="过滤条件"]').click(); await wait(50);
     const organization = document.querySelector('select[aria-label="资产组织方式"]');
     organization.value = 'application'; organization.dispatchEvent(new Event('change', { bubbles: true })); await wait(50);
     check(document.querySelector('[data-asset-group="application:brep"]'), 'Organizer groups by generation method');
-    document.querySelector('button[aria-label="过滤条件"]').click(); await wait(50);
     const format = document.querySelector('select[aria-label="文件格式"]');
     format.value = 'adbrep'; format.dispatchEvent(new Event('change', { bubbles: true })); await wait(50);
     const search = document.querySelector('input[aria-label="搜索模型"]');
@@ -231,7 +240,7 @@ try {
     const collapsed = document.querySelector('[data-testid="asset-manager"]').getBoundingClientRect();
     check(collapsed.left === 0 && collapsed.width === 28, 'Asset manager collapses on the left');
     document.querySelector('button[aria-label="展开资产管理器"]').click(); await wait(100);
-    check(document.querySelector('select[aria-label="资产组织方式"]').value === 'application', 'Collapsing keeps organization and filters');
+    check(document.querySelector('[data-asset-group="application:brep"] .asset-source'), 'Collapsing keeps organization and filters');
     const source = document.querySelector('.asset-source'); source.click(); await wait(200);
     check(document.querySelector('textarea').disabled, 'Source file opens as read-only preview');
     [...document.querySelectorAll('button')].find(button => button.textContent.trim() === '返回当前会话').click(); await wait(150);
@@ -250,10 +259,23 @@ try {
   await execute(`document.querySelector('button[aria-label="Design presets"]').click(); await wait(150);`);
   await writeFile(path.join(output, 'design-presets-light.png'), (await window.webContents.capturePage()).toPNG());
   await execute(`document.querySelector('button[aria-label="Design presets"]').click(); await wait(100);`);
+  // Simulate opening an older project with both a supported session and a plan-only draft.
+  await execute(`
+    window.addEventListener('pagehide', () => {
+      const key = 'adify.chat-sessions.v1';
+      const saved = JSON.parse(localStorage.getItem(key));
+      saved.sessions.push({ id: 'legacy-cad', software: 'autocad', title: 'Earlier plan' });
+      saved.activeSessions.autocad = 'legacy-cad';
+      saved.drafts['legacy-cad'] = 'Saved CAD draft';
+      localStorage.setItem(key, JSON.stringify(saved));
+    }, { once: true });
+  `);
   const savedLeft = await execute(`return document.querySelector('[data-canvas-card="model"]').style.left;`);
   await window.loadFile(path.join(root, 'dist-electron/renderer/index.html'));
   await execute(`
     await wait(700);
+    const restored = JSON.parse(localStorage.getItem('adify.chat-sessions.v1'));
+    check(restored.sessions.some(session => session.id === 'legacy-cad') && restored.activeSessions.autocad === 'legacy-cad' && restored.drafts['legacy-cad'] === 'Saved CAD draft', 'Plan-only sessions and drafts survive saving a mixed workspace');
     document.querySelector('button[aria-label="切换生成方式"], button[aria-label="Switch generation method"]').click(); await wait(50);
     document.querySelector('button[aria-label="生成方式 BRep"], button[aria-label="Generation method BRep"]').click(); await wait(200);
     check(document.querySelector('select[aria-label="Design mode"]').value === 'wearable', 'Design mode restored with conversation');
@@ -261,10 +283,13 @@ try {
     check(document.querySelector('select[aria-label="Working units"]').value === 'cm', 'Custom preset survives reload');
     document.querySelector('button[aria-label="Design presets"]').click(); await wait(100);
     document.querySelector('button[aria-label="切换创作画布"], button[aria-label="Toggle creation canvas"]').click(); await wait(300);
+    const settings = document.querySelector('[aria-label="打开设置"], [aria-label="Open settings"]');
+    settings.click(); await wait(100);
     const spatialToggle = document.querySelector('[aria-label="生成几何关系与功能块"], [aria-label="Generate geometry relationships and functional blocks"]');
     check(spatialToggle?.hasAttribute('data-unchecked') && !document.querySelector('[data-canvas-card="spatial"]'), 'Spatial choice resets to off after reload');
     spatialToggle.click(); await wait(100);
     check(spatialToggle.hasAttribute('data-checked') && document.querySelector('[data-canvas-card="spatial"]'), 'Reloaded canvas shows spatial content only after another explicit choice');
+    settings.click(); await wait(100);
     check(document.querySelector('[data-canvas-card="model"]').style.left === ${JSON.stringify(savedLeft)}, 'Moved card position survives reload');
     check(document.querySelectorAll('[data-canvas-card="command"]').length === 1, 'Conversation restored after reload');
     const input = document.querySelector('textarea');
@@ -285,7 +310,7 @@ try {
   const viewChecks = [...spatialChecks, ...await verifyModelViews(window, output)];
   const mediaChecks = [...await verifyCanvasMedia(window, output), ...await verifyCanvasCardModes(window, output), ...await verifyCanvasPorts(window, output)];
   if (rendererErrors.length) throw new Error('Renderer reported errors');
-  const report = { ok: true, output, checks: ['asset manager leftmost', 'full-width active generation method and collapsible alternatives', 'asset hierarchy and source files', 'organization independent of keyword/condition filters', 'available design modes and persistent custom presets', 'UI submission → job → real BRep → native project → five views', 'command above model', 'straight/elbow/hidden links', 'keyboard and pointer card movement', 'background pan', 'zoom/fit', 'view toggle', 'layout persistence across reload', 'continue editing saved BRep through UI', 'light/dark + Chinese/English', ...viewChecks, ...mediaChecks], rendererErrors };
+  const report = { ok: true, output, checks: ['asset manager leftmost', 'full-width active generation method and collapsible alternatives', 'asset hierarchy and source files', 'organization independent of keyword/condition filters', 'available design modes and persistent custom presets', 'UI submission → job → BRep fixture → project → five views', 'legacy plan-only drafts survive reload without active menu entries', 'command above model', 'straight/elbow/hidden links', 'keyboard and pointer card movement', 'background pan', 'zoom/fit', 'view toggle', 'layout persistence across reload', 'continue editing saved BRep through UI', 'light/dark + Chinese/English', ...viewChecks, ...mediaChecks], rendererErrors };
   await writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
   app.exit(0);

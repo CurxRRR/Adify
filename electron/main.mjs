@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, screen } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { access, readFile, unlink, writeFile } from 'node:fs/promises';
@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { desktopDirectories, findModelingApplication, modelingLaunchCommand } from '../bridge/platform.mjs';
-import { readLocalEnvironment } from '../bridge/llm-config.mjs';
+import { ASTRA_MODEL, readLlmConfig, readLocalEnvironment, useVerifiedModel } from '../bridge/llm-config.mjs';
+import { probeGpt63 } from '../bridge/gpt63.mjs';
 import { canvasCapabilities, canvasService } from '../bridge/canvas-ai.mjs';
 import { getRhinoSnapshot, closeRhinoSnapshot } from '../bridge/rhino-snapshot.mjs';
 import { connectRhinoMcp, mcpFailure, mcpText } from '../bridge/rhino-mcp.mjs';
@@ -33,6 +34,22 @@ const modelDirectory = environment.MODELING_MODEL_DIRECTORY
 const developmentUrl = process.env.ELECTRON_RENDERER_URL;
 const smokeTest = process.env.ELECTRON_SMOKE_TEST === '1';
 ipcMain.handle('canvas:capabilities', () => canvasCapabilities());
+ipcMain.handle('modeling:connect-gpt63', async () => {
+  const values = readLocalEnvironment();
+  const result = await probeGpt63({environment: values});
+  if (result.ok) useVerifiedModel(result.model, readLlmConfig(values));
+  return result;
+});
+ipcMain.handle('modeling:locate-config', async () => {
+  const file = directories.configFile;
+  try {
+    await writeFile(file, `LLM_BASE_URL=https://api.openai.com/v1\nLLM_API_KEY=\nLLM_MODEL_GENERAL=${ASTRA_MODEL}\nLLM_API_PROTOCOL=responses\nLLM_TIMEOUT_MS=180000\n`, {flag:'wx', mode:0o600});
+  } catch (error) {
+    if (error.code !== 'EEXIST') return false;
+  }
+  shell.showItemInFolder(file);
+  return true;
+});
 ipcMain.handle('canvas:generate', (_event, input) => canvasService.generate(input));
 ipcMain.handle('canvas:cancel', (_event, id) => canvasService.cancel(id));
 ipcMain.handle('modeling:rhino-snapshot', (_event, revision) => getRhinoSnapshot(revision));
@@ -461,10 +478,12 @@ function createWindow() {
     try {
       let videoScreenshot = Promise.resolve();
       window.webContents.on('console-message', event => {
+        if (event.message.startsWith('VIDEO_REFERENCE_CHECK=')) console.log(event.message);
         if (event.message === 'ADIFY_VIDEO_PICKER_READY' && process.env.ELECTRON_SMOKE_VIDEO_SCREENSHOT) {
           videoScreenshot = window.webContents.capturePage().then(picture => writeFile(process.env.ELECTRON_SMOKE_VIDEO_SCREENSHOT, picture.toPNG()));
         }
       });
+      const sampleClip = await readFile(process.env.ELECTRON_SMOKE_REFERENCE_CLIP || path.join(app.getAppPath(), 'scripts', 'fixtures', 'reference-motion.webm'));
       const result = await window.webContents.executeJavaScript(`(async () => {
         const findButton = (label) => [...document.querySelectorAll('button')].find((button) => button.textContent?.trim() === label);
         const wait = (duration) => new Promise((resolve) => setTimeout(resolve, duration));
@@ -475,21 +494,11 @@ function createWindow() {
         const designMode = document.querySelector('select[aria-label="Design mode"]');
         const offered = [...(designMode?.options || [])].filter(option => option.value).map(option => option.text);
         const targetsReady = JSON.stringify(offered) === JSON.stringify(['Interface Design', 'Architecture Design', 'Game Design', 'Wearable Design']) && Boolean(document.querySelector('[data-active-method="blender"]')) && !document.querySelector('[aria-label="视窗软件连接角标"]');
-        const promptReady = Boolean(document.querySelector('textarea[placeholder="描述你希望的……"]'));
-        const cameraDirections = [...document.querySelectorAll('.model-view-direction select')];
-        const viewModesReady = ['top', 'front', 'left', 'right'].every(direction => cameraDirections.some(select => select.value === direction));
-        const blenderPreview = document.querySelectorAll('[data-live-source="blender"]').length === 5;
-        const cameraModelsReady = blenderPreview || document.querySelectorAll('.camera-model').length === 4;
-        const cameraFitReady = blenderPreview || document.querySelectorAll('[data-model-framing="fit-all"]').length === 4;
-        const cameraLabelsReady = ['壹', '贰', '叁', '肆'].every((label, index) => cameraDirections[index]?.parentElement.textContent?.includes(label));
+        const promptReady = Boolean(document.querySelector('textarea[placeholder="描述模型的形状、尺寸和材质…"]'));
         const indicatorReady = !Boolean(document.querySelector('[aria-label="任务阶段指示灯"]'));
-        const modelRotationReady = blenderPreview || Boolean(document.querySelector('[data-interactive-model]'));
         const spatialTabsReady = Boolean(document.querySelector('[aria-label="模型列表"]')) && !findButton('02 构件') && !findButton('03 空间');
         const settingsButton = document.querySelector('[aria-label="打开设置"]');
         const darkThemeReady = Boolean(document.querySelector('main.theme-dark'));
-        if (cameraDirections[1]) { cameraDirections[1].value = 'bottom'; cameraDirections[1].dispatchEvent(new Event('change', { bubbles: true })); }
-        await wait(40);
-        const cameraViewChanged = Boolean(document.querySelector('[data-view-cell="1"][data-view-direction="bottom"]')) && Boolean(document.querySelector('[data-model-orbit]'));
         settingsButton?.click();
         await wait(40);
         const settingsReady = Boolean(findButton('英文') && findButton('白色'));
@@ -521,7 +530,27 @@ function createWindow() {
         const emptyWorkspace = () => Boolean(document.querySelector('[data-empty-model]')) &&
           !document.querySelector('[data-live-source="blender"]') &&
           [...document.querySelectorAll('[data-model-source]')].every(view => !view.dataset.modelSource && !view.querySelector('svg'));
-        const initialEmptyReady = emptyWorkspace();
+        const initialEmptyReady = emptyWorkspace() && !document.querySelector('.model-view-layout, .asset-continue, [aria-label="Design presets"]');
+        settingsButton.click();
+        await wait(100);
+        findButton('Open canvas')?.click();
+        await wait(250);
+        const emptyCanvasReady = Boolean(document.querySelector('[data-empty-canvas]')) && !document.querySelector('[data-canvas-card]');
+        const sample3dm = catalog.models.find(model => model.file.endsWith('.3dm'));
+        [...document.querySelectorAll('.asset-preview')].find(button => button.textContent.includes(sample3dm.file))?.click();
+        await wait(200);
+        const cameraDirections = [...document.querySelectorAll('.model-view-direction select')];
+        const viewModesReady = ['top', 'front', 'left', 'right'].every(direction => cameraDirections.some(select => select.value === direction));
+        const blenderPreview = document.querySelectorAll('[data-live-source="blender"]').length === 5;
+        const cameraModelsReady = blenderPreview || document.querySelectorAll('.camera-model').length === 4;
+        const cameraFitReady = blenderPreview || document.querySelectorAll('[data-model-framing="fit-all"]').length === 4;
+        const cameraLabelsReady = ['01', '02', '03', '04'].every((label, index) => cameraDirections[index]?.parentElement.textContent?.includes(label));
+        const modelRotationReady = blenderPreview || Boolean(document.querySelector('[data-interactive-model]'));
+        if (cameraDirections[1]) { cameraDirections[1].value = 'bottom'; cameraDirections[1].dispatchEvent(new Event('change', { bubbles: true })); }
+        await wait(40);
+        const cameraViewChanged = Boolean(document.querySelector('[data-view-cell="1"][data-view-direction="bottom"]')) && Boolean(document.querySelector('[data-model-orbit]'));
+        document.querySelector('[aria-label="Toggle creation canvas"]')?.click();
+        await wait(200);
         if (blend) {
           const modelButton = [...document.querySelectorAll('[aria-label="Model library"] button')].find(button => button.textContent.includes(blend.file));
           modelButton?.click();
@@ -601,23 +630,10 @@ function createWindow() {
         }
         // Exercise real browser decoding, selection, manual timestamps and cancellation.
         if (referenceInput) {
-          const canvas = document.createElement('canvas'); canvas.width = 160; canvas.height = 120;
-          const ctx = canvas.getContext('2d');
-          const stream = canvas.captureStream(0);
-          const recorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp8' });
-          const chunks = [];
-          recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
-          const stopped = new Promise(resolve => { recorder.onstop = resolve; });
-          recorder.start();
-          for (let i = 0; i < 20; i++) {
-            ctx.fillStyle = 'hsl(' + i * 18 + ', 65%, 55%)'; ctx.fillRect(0, 0, 160, 120);
-            ctx.fillStyle = '#202020';
-            for (let x = 0; x < 5; x++) ctx.fillRect((i * 7 + x * 29) % 150, 10 + x * 17, 10, 25);
-            stream.getVideoTracks()[0].requestFrame();
-            await wait(80);
-          }
-          recorder.stop(); await stopped; stream.getTracks().forEach(track => track.stop());
-          const file = new File(chunks, 'smoke-video.webm', { type: 'video/webm' });
+          // A fixed live-style WebM (no duration header) keeps decoding and frame selection real
+          // without depending on the frame rate of a hidden browser window.
+          const clip = Uint8Array.from(atob(${JSON.stringify(sampleClip.toString('base64'))}), char => char.charCodeAt(0));
+          const file = new File([clip], 'smoke-video.webm', { type: 'video/webm' });
           const chooseFile = () => {
             const transfer = new DataTransfer(); transfer.items.add(file);
             referenceInput.files = transfer.files; referenceInput.dispatchEvent(new Event('change', { bubbles: true }));
@@ -627,14 +643,22 @@ function createWindow() {
           const picker = document.querySelector('dialog[open]');
           const frames = [...document.querySelectorAll('[aria-label="Candidate frames"] button')];
           const initiallySelected = frames.filter(button => button.getAttribute('aria-pressed') === 'true').length;
+          const times = frames.map(button => Number(button.getAttribute('aria-label').slice(6, -1))).sort((a,b) => a-b);
+          // Samples within 30 ms are reused. Allow an additional 5 ms for rounded display times.
+          const manualTime = times.slice(1).map((time,i) => Number(((times[i] + time) / 2).toFixed(2)))
+            .find(time => times.every(sample => Math.abs(sample - time) > 0.0351));
           const timeInput = document.querySelector('[aria-label="Frame time (seconds)"]');
-          if (timeInput) {
-            timeInput.value = '0.37'; timeInput._valueTracker?.setValue(''); timeInput.dispatchEvent(new Event('input', { bubbles: true }));
-            await wait(200);
+          const preview = picker?.querySelector('video');
+          const manualSelected = () => manualTime !== undefined && [...document.querySelectorAll('[aria-label="Candidate frames"] button')]
+            .some(button => button.getAttribute('aria-label') === 'Frame ' + manualTime.toFixed(2) + 's' && button.getAttribute('aria-pressed') === 'true');
+          if (timeInput && preview && manualTime !== undefined) {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(timeInput, String(manualTime));
+            timeInput.dispatchEvent(new Event('input', { bubbles: true }));
+            for (let i = 0; i < 100 && (preview.seeking || Math.abs(preview.currentTime - manualTime) > 0.005); i++) await wait(50);
             findButton('Add current frame')?.click();
-            await wait(250);
+            for (let i = 0; i < 100 && !manualSelected(); i++) await wait(50);
           }
-          const manualReady = [...document.querySelectorAll('[aria-label="Candidate frames"] button')].some(button => button.getAttribute('aria-label') === 'Frame 0.37s' && button.getAttribute('aria-pressed') === 'true');
+          const manualReady = manualSelected() && document.querySelectorAll('[aria-label="Candidate frames"] button').length === frames.length + 1;
           const noOverflow = picker && picker.scrollWidth <= picker.clientWidth + 2;
           console.log('ADIFY_VIDEO_PICKER_READY');
           await wait(500);
@@ -642,13 +666,13 @@ function createWindow() {
           add?.click();
           for (let i = 0; i < 200 && document.querySelector('dialog[open]'); i++) await wait(50);
           const imported = [...document.querySelectorAll('select[aria-label="Reference purpose smoke-video.webm"]')];
-          videoReferenceReady = frames.length > 12 && initiallySelected >= 8 && initiallySelected <= 12 && manualReady && noOverflow && imported.length > initiallySelected && imported.length <= 15;
+          videoReferenceReady = frames.length > 12 && initiallySelected >= 8 && initiallySelected <= 12 && manualReady && noOverflow && imported.length === initiallySelected + 1 && imported.length <= 15;
           chooseFile();
           for (let i = 0; i < 40 && !document.querySelector('dialog[open]'); i++) await wait(25);
           document.querySelector('dialog[open] button')?.click();
           await wait(200);
           videoReferenceReady = videoReferenceReady && !document.querySelector('dialog[open]') && document.querySelectorAll('select[aria-label="Reference purpose smoke-video.webm"]').length === imported.length;
-          console.log('VIDEO_REFERENCE_CHECK=' + JSON.stringify({ candidates: frames.length, initiallySelected, manualReady, noOverflow, imported: imported.length, videoReferenceReady }));
+          console.log('VIDEO_REFERENCE_CHECK=' + JSON.stringify({ candidates: frames.length, initiallySelected, manualTime, manualReady, noOverflow, imported: imported.length, videoReferenceReady }));
         }
         const promptInput = document.querySelector('textarea');
         if (promptInput) {
@@ -692,6 +716,7 @@ function createWindow() {
           submitReady,
           blenderReady,
           initialEmptyReady,
+          emptyCanvasReady,
           singleClickReady,
           previewOnlyReady,
           continueEditingReady,

@@ -1,0 +1,43 @@
+.ps-tree, .ps-graph {
+  --ps-ink: #33382f;
+  --ps-dim: #73786b;
+  --ps-edge: #d7d8cd;
+  --ps-active: #566836;
+  --ps-active-wash: #e5ebd9;
+  color: var(--ps-ink);
+}
+.ps-tree { width: 100%; }
+.ps-tree ul { list-style: none; margin: 0; padding: 0; }
+.ps-tree p, .ps-graph p { margin: 0; padding: 18px 12px; color: var(--ps-dim); font-size: 12px; }
+.ps-tree button, .ps-graph button { margin: 0; padding: 0; border: 0; background: transparent; cursor: pointer; color: inherit; font: inherit; }
+.ps-tree button:focus-visible, .ps-graph button:focus-visible { outline: 2px solid var(--ps-active); outline-offset: -2px; }
+.ps-tree-row { display: flex; align-items: center; min-height: 30px; padding-right: 7px; border-radius: 3px; }
+.ps-tree-row:hover { background: #f1f1e9; }
+.ps-tree-row[data-selected="true"] { background: var(--ps-active-wash); color: var(--ps-active); }
+.ps-tree-caret, .ps-tree-spacer { width: 18px; flex: none; }
+.ps-tree-caret { display: grid; height: 24px; place-items: center; }
+.ps-tree-part { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; min-height: 30px; text-align: left; }
+.ps-tree-part > svg { flex-shrink: 0; color: #717967; }
+.ps-tree-part > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 1.3; }
+.ps-tree-part > small { margin-left: auto; flex-shrink: 0; color: var(--ps-dim); font-size: 10px; line-height: 1.2; }
+.ps-graph { position: relative; width: 100%; height: 100%; min-width: 0; min-height: 0; background-color: #f3f3ec; background-image: radial-gradient(#d3d5c8 .8px, transparent .9px); background-size: 16px 16px; }
+.ps-graph-scroll { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; }
+.ps-graph-size { position: relative; margin: 0 auto; }
+.ps-graph-world { position: absolute; top: 0; left: 0; transform-origin: top left; }
+.ps-graph-edges { position: absolute; inset: 0; pointer-events: none; }
+.ps-graph-edges path { fill: none; stroke: #a5aa98; stroke-width: 1.4; }
+.ps-graph-edges path[data-selected="true"] { stroke: var(--ps-active); stroke-width: 2; }
+.ps-graph-card { position: absolute; display: flex; align-items: stretch; background: #fffef9; border: 1px solid #c7cabb; border-radius: 4px; box-shadow: 0 2px 4px #34372a0a; }
+.ps-graph-card[data-selected="true"] { background: var(--ps-active-wash); border-color: #7d8e63; box-shadow: 0 0 0 1px #7d8e6340; }
+.ps-graph-card:hover { border-color: #879377; }
+.ps-graph .ps-graph-part { display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0; padding: 6px 9px; text-align: left; }
+.ps-graph-part svg { flex: none; color: var(--ps-active); }
+.ps-graph-part > span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ps-graph-part b { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-graph-part small { color: var(--ps-dim); font-size: 10px; line-height: 1.2; }
+.ps-graph .ps-graph-expand { position: absolute; display: grid; place-items: center; bottom: -7px; left: calc(50% - 7px); height: 14px; width: 14px; border-radius: 50%; border: 1px solid #b8bfac; background: #fffef8; }
+.ps-graph-tools { position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; border: 1px solid var(--ps-edge); border-radius: 4px; background: #fffef9; box-shadow: 0 2px 7px #33372c0a; }
+.ps-graph-tools button { display: grid; width: 28px; height: 27px; place-items: center; }
+.ps-graph-tools button:disabled { opacity: .3; cursor: default; }
+.ps-graph-tools button:hover:not(:disabled) { background: var(--ps-active-wash); }
+.ps-graph-tools output { min-width: 35px; text-align: center; font: 10px ui-monospace, monospace; color: var(--ps-dim); }

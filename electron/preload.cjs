@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld(
     platform: process.platform,
     smokeTest: process.env.ELECTRON_SMOKE_TEST === '1',
     getCanvasCapabilities: () => ipcRenderer.invoke('canvas:capabilities'),
+    connectGpt63: () => ipcRenderer.invoke('modeling:connect-gpt63'),
+    locateConfig: () => ipcRenderer.invoke('modeling:locate-config'),
     generateCanvas: (input) => ipcRenderer.invoke('canvas:generate', input),
     cancelCanvas: (id) => ipcRenderer.invoke('canvas:cancel', id),
     getStatus: () => ipcRenderer.invoke('modeling:get-status'),

@@ -6,10 +6,18 @@ import { DEFAULT_CANVAS, DEFAULT_MODEL_SIZE, DEFAULT_SPATIAL_SIZE, modelCardSize
 import { useCanvasContent } from './use-canvas-content';
 import { CanvasContentCard, type CanvasContentEditor } from './canvas-content-card';
 import { CanvasCard } from './canvas-card';
+import { ModelFlowEditor } from './model-flow-editor';
+import { PrimitiveGenerator, type GeometrySource } from './primitive-generator';
+import { PrimitiveCardEditor } from './primitive-card-editor';
+import { PrimitiveViewport } from './primitive-viewport';
+import type { useCanvasPrimitives } from './use-canvas-primitives';
+import type { PrimitiveChatContext } from '@/lib/primitive-canvas-context';
+import type { StudioDocument } from '@/lib/primitive-library';
 import { CanvasConnections, type CanvasConnection } from './canvas-connections';
 import { VideoReferencePicker } from './video-reference-picker';
 import { imageReference, referenceBytes, type ModelingReference } from '@/lib/reference-media';
 import { cancelCanvasJob, getCanvasJobs, canvasImageSize, type CanvasContent } from '@/lib/canvas-content';
+import * as canvasAI from '@/lib/canvas-content';
 import { collectCardSources } from '@/lib/canvas-sources';
 import { createInterfaceTemplate, createInterfaceTask, interfaceCardRect, interfaceDocumentId, interfaceFields, interfaceTasks, isInterfaceStarterCard, migrateInterfaceLayout, scrollGameExample } from '@/lib/interface-design';
 import { InterfaceDesignCard } from './interface-design-card';
@@ -18,6 +26,15 @@ import { useInterfaceGeneration } from './use-interface-generation';
 import { CanvasRadialMenu, type CanvasMenuCategory } from './canvas-radial-menu';
 
 type Props = {
+  primitives:ReturnType<typeof useCanvasPrimitives> | Pick<ReturnType<typeof useCanvasPrimitives>,'doc'|'update'>;
+  initialStepId?:string;
+  primitiveKey: string;
+  primitiveSources: GeometrySource[];
+  focusPrimitive: boolean;
+  onPrimitiveFocused: () => void;
+  onPrimitiveContext: (context: PrimitiveChatContext|null) => void;
+  onOpenPrimitiveCopy: (doc:StudioDocument) => Promise<void>;
+  onPrimitiveLibrary: () => void;
   spatialDiagram: ReactNode;
   sessionId: string;
   language: 'zh' | 'en';
@@ -34,10 +51,31 @@ type Props = {
   readOnly?: boolean;
 };
 
-export function WorkflowCanvas({ spatialDiagram, sessionId, language, messages, modelName, target, status, trace, children, onExpand, onGenerateModel, designMode, designPreset, readOnly }: Props) {
+export function WorkflowCanvas(props:Props){
+  const [mode,setMode]=useState<'cards'|'flow'|'return'>(()=>props.primitives.doc?.flow?'flow':'cards');
+  const doc=props.primitives.doc;
+  const available=!!doc && !props.readOnly && props.designMode!=='interface';
+  const {onPrimitiveFocused}=props;
+  const complete=useCallback(()=>{
+    setMode('cards');onPrimitiveFocused();
+  },[onPrimitiveFocused]);
+  if(mode==='flow'&&available)return <ModelFlowEditor key={doc.project.id} doc={doc} step={props.initialStepId}
+    save={props.primitives.update} open={props.onOpenPrimitiveCopy} onContext={props.onPrimitiveContext} onBack={()=>setMode('return')}/>;
+  return <CardCanvas {...props} startFlow={available?()=>setMode('flow'):undefined} focusPrimitive={props.focusPrimitive||mode==='return'} onPrimitiveFocused={complete}/>;
+}
+
+function CardCanvas({ startFlow,primitives, initialStepId, primitiveKey, primitiveSources, focusPrimitive, onPrimitiveFocused, onPrimitiveContext, onOpenPrimitiveCopy, onPrimitiveLibrary, spatialDiagram, sessionId, language, messages, modelName, target, status, trace, children, onExpand, onGenerateModel, designMode, designPreset, readOnly }: Props & {startFlow?:()=>void}) {
   const zh = language === 'zh';
   const interfaceMode = designMode === 'interface';
-  const hasSpatial = Boolean(spatialDiagram);
+  const local = !('attach' in primitives);
+  const primitiveDoc = primitives.doc;
+  const primitiveModel = primitiveDoc?.project.snapshots.at(-1)?.model;
+  const hasModel = !interfaceMode && Boolean(children || primitiveDoc);
+  const [generatePrimitives, setGeneratePrimitives] = useState(false);
+  const [editingProject, setEditingProject] = useState<string | null>(null);
+  const [originalView, setOriginalView] = useState(false);
+  const modelTitle = (!originalView && primitiveModel?.name) || modelName;
+  const hasSpatial = !interfaceMode && Boolean(spatialDiagram);
   const host = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
   const mediaInput = useRef<HTMLInputElement>(null);
@@ -48,7 +86,7 @@ export function WorkflowCanvas({ spatialDiagram, sessionId, language, messages, 
   const menuSequence = useRef(0);
   const closeMenu = useCallback(() => setMenu(null), []);
   const [template] = useState(() => interfaceMode ? createInterfaceTemplate(language) : []);
-  const content = useCanvasContent(interfaceMode ? interfaceDocumentId(sessionId) : sessionId, designMode, designPreset, template);
+  const content = useCanvasContent(interfaceMode ? interfaceDocumentId(sessionId) : sessionId, designMode, designPreset, template, !!local);
   // Keep saved starter recipes and their result history, but only show cards added on demand.
   const visibleCards = interfaceMode ? content.cards.filter(card => !isInterfaceStarterCard(card)) : content.cards;
   const storageKey = interfaceMode ? `adify.canvas.interface.v3.${sessionId}` : `adify.canvas.v1.${sessionId}`;
@@ -92,6 +130,29 @@ export function WorkflowCanvas({ spatialDiagram, sessionId, language, messages, 
   const [hoveredPort, setHoveredPort] = useState<string | null>(null);
   const modelRuns = useRef(new Map<string, { requestId: string; jobId?: string; sequence: number; timer?: ReturnType<typeof setTimeout>; stopped: boolean }>());
   const [modelBusy, setModelBusy] = useState<Record<string, string>>({});
+  const linkedImages = visibleCards.flatMap(card => card.imageUrl && layout.primitiveImageIds?.includes(card.id) ? [{id:card.id, name:card.title, url:card.imageUrl}] : []);
+  const linkImage = (id: string, remove = false) => setLayout(current => {
+    const old = current.primitiveImageIds || [];
+    return { ...current, primitiveImageIds: remove ? old.filter(i => i !== id) : [...new Set([...old,id])] };
+  });
+  function frameModelCard() {
+    const bounds = host.current?.getBoundingClientRect();
+    if (!bounds) return;
+    setLayout(current => {
+      const {width,height} = current.modelSize, position = current.positions.model || {x:0,y:260};
+      const zoom = Math.max(.25, Math.min(1, (bounds.width-42)/width, (bounds.height-155)/height));
+      return { ...current, viewport:{zoom, x:(bounds.width-width*zoom)/2-position.x*zoom, y:100+(bounds.height-145-height*zoom)/2-position.y*zoom} };
+    });
+    setEditingCard('model'); setOriginalView(false);
+  }
+  useEffect(() => {
+    if (!focusPrimitive || !primitiveDoc) return;
+    // The newly bound model card must be laid out before calculating the view.
+    const frame = requestAnimationFrame(() => {
+      frameModelCard(); setEditingProject(primitiveDoc.project.id); onPrimitiveFocused();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusPrimitive, primitiveDoc, onPrimitiveFocused]);
   const screenToWorld = (client: { x: number; y: number }): CanvasPoint => {
     const bounds = host.current?.getBoundingClientRect();
     const viewport = latestLayout.current.viewport;
@@ -121,6 +182,8 @@ export function WorkflowCanvas({ spatialDiagram, sessionId, language, messages, 
       if (wireCurrent?.pointer === event.pointerId) {
         wireDrag.current = null; setWire(null);
         const bounds = host.current?.getBoundingClientRect();
+        const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-canvas-node="model"]:has([data-primitive-model-preview])');
+        if (target && host.current?.contains(target)) { linkImage(wireCurrent.sourceId); return; }
         if (bounds) setWireMenu({ key: ++wireSequence.current, point: { x: event.clientX - bounds.left, y: event.clientY - bounds.top }, sourceId: wireCurrent.sourceId, worldAt: wireCurrent.at });
       }
     };
@@ -131,6 +194,7 @@ export function WorkflowCanvas({ spatialDiagram, sessionId, language, messages, 
     };
     const escape = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || !host.current?.contains(event.target as Node)) return;
+      if (event.target instanceof Element && event.target.closest('dialog[open]')) return;
       event.preventDefault();
       if (wireDrag.current) { wireDrag.current = null; setWire(null); return; }
       if (wireMenuRef.current) { setWireMenu(null); return; }
@@ -146,7 +210,7 @@ export function WorkflowCanvas({ spatialDiagram, sessionId, language, messages, 
     return () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', cancel); window.removeEventListener('blur', cancel); window.removeEventListener('keydown', escape); };
   }, []);
   const commands = messages.flatMap((message, index) => message.role === 'user' ? [{ id: `command-${index}`, text: message.text, response: messages[index + 1]?.role === 'assistant' ? messages[index + 1].text : '' }] : []);
-  const nodes = interfaceMode ? [] : commands.length ? commands : [{ id: 'draft', text: zh ? '在右侧输入想法，开始生成形态。' : 'Describe your idea in the conversation to start creating.', response: '' }];
+  const nodes = interfaceMode ? [] : commands;
   const point = (id: string): CanvasPoint => {
     if (layout.positions[id]) return layout.positions[id];
     const card = visibleCards.find(item => item.id === id);
@@ -159,13 +223,21 @@ export function WorkflowCanvas({ spatialDiagram, sessionId, language, messages, 
     const rect = interfaceMode ? interfaceCardRect(card) : undefined;
     return rect ? { width: rect.width, height: rect.height } : card.interfaceTask ? { width: 384, height: 420 } : card.kind === 'image' && card.imageUrl ? canvasImageSize(card) : { width: 410, height: 580 };
   };
-  const modelNodes = interfaceMode ? [] : [{ id: 'model', title: modelName || (zh ? '模型视图集合' : 'Model views'), ...modelPoint, ...layout.modelSize }, ...(hasSpatial ? [{ id: 'spatial', title: zh ? '几何关系 · 功能块' : 'Geometry · Functions', ...spatialPoint, ...layout.spatialSize }] : [])];
+  const modelNodes = [
+    ...(hasModel ? [{ id: 'model', title: modelTitle || (zh ? '模型视图集合' : 'Model views'), ...modelPoint, ...layout.modelSize }] : []),
+    ...(hasSpatial ? [{ id: 'spatial', title: zh ? '几何关系 · 功能块' : 'Geometry · Functions', ...spatialPoint, ...layout.spatialSize }] : []),
+  ];
   const connectionNodes = [...nodes.map(node => ({ id: node.id, title: node.text.slice(0, 36), ...point(node.id), width: 410, height: 190 })), ...modelNodes, ...visibleCards.map(card => ({ id: card.id, title: card.title, ...point(card.id), ...contentSize(card) }))];
-  const connections: CanvasConnection[] = [...nodes.map((node, index) => {
+  const emptyCanvas = !interfaceMode && !connectionNodes.length;
+  const connections: CanvasConnection[] = [...nodes.flatMap((node, index) => {
     const last = index === nodes.length - 1;
+    if (last && !hasModel) return [];
     const targetId = last ? 'model' : nodes[index + 1].id;
     return { id: JSON.stringify([node.id, targetId]), source: node.id, target: targetId, from: last ? 'bottom' as const : 'right' as const, to: last ? 'top' as const : 'left' as const };
-  }), ...(!interfaceMode && hasSpatial ? [{ id: JSON.stringify(['spatial', 'model']), source: 'spatial', target: 'model', from: 'left' as const, to: 'right' as const }] : []), ...visibleCards.flatMap(card => card.sourceIds.filter(id => visibleCards.some(source => source.id === id && (!interfaceMode || !source.templateRole || card.templateRole === 'preview'))).map(source => ({ id: JSON.stringify([source, card.id]), source, target: card.id, from: 'right' as const, to: 'left' as const, content: !card.templateRole })))];
+  }), ...(hasModel && hasSpatial ? [{ id: JSON.stringify(['spatial', 'model']), source: 'spatial', target: 'model', from: 'left' as const, to: 'right' as const }] : []), ...visibleCards.flatMap(card => card.sourceIds.filter(id => visibleCards.some(source => source.id === id && (!interfaceMode || !source.templateRole || card.templateRole === 'preview'))).map(source => ({ id: JSON.stringify([source, card.id]), source, target: card.id, from: 'right' as const, to: 'left' as const, content: !card.templateRole })))];
+  if (hasModel) for (const image of linkedImages) {
+    connections.push({id:JSON.stringify([image.id,'model']),source:image.id,target:'model',from:'right',to:'left',content:true});
+  }
   const changeAnchor = useCallback((id: string, endpoint: 'source' | 'target', anchor?: CanvasAnchor) => {
     setLayout(current => {
       const anchors = { ...current.anchors }, pair = { ...anchors[id] };
@@ -238,7 +310,7 @@ export function WorkflowCanvas({ spatialDiagram, sessionId, language, messages, 
     const element = host.current;
     if (!element) return;
     const wheel = (event: WheelEvent) => {
-      if ((event.target as HTMLElement).closest('[data-model-orbit]')) return;
+      if ((event.target as HTMLElement).closest('[data-model-orbit], [data-editing-primitives], .ps-dialog')) return;
       event.preventDefault();
       event.stopPropagation();
       const bounds = element.getBoundingClientRect();
@@ -281,7 +353,7 @@ export function WorkflowCanvas({ spatialDiagram, sessionId, language, messages, 
   };
   const begin = (event: PointerEvent<HTMLElement>, id?: string) => {
     if (interfaceMode && event.button === 1) return;
-    if ((event.target as HTMLElement).closest('[data-model-orbit]')) return;
+    if ((event.target as HTMLElement).closest('[data-model-orbit], [data-editing-primitives], .ps-dialog')) return;
     if (event.button !== 0 && event.button !== 1) return;
     if (!id && (event.target as HTMLElement).closest('[data-canvas-card],button,select,input,textarea,label,a,.canvas-toolbar,.canvas-add-toolbar,.canvas-anchor-settings,.canvas-wire-menu,dialog')) return;
     if (!id || (editingCard && editingCard !== id)) leaveEditing();
@@ -498,7 +570,7 @@ export function WorkflowCanvas({ spatialDiagram, sessionId, language, messages, 
     fitNewTemplate();
     // Fit a new template once; later movement and zoom belong to the user.
   }, [interfaceMode, content.ready, hasSavedLayout]);
-  const statusLabel = status === 'running' ? zh ? '生成中' : 'Generating' : status === 'error' ? zh ? '需要检查' : 'Needs attention' : modelName ? zh ? '已同步' : 'Synced' : zh ? '等待模型' : 'Waiting for model';
+  const statusLabel = status === 'running' ? zh ? '生成中' : 'Generating' : status === 'error' ? zh ? '需要检查' : 'Needs attention' : modelTitle ? zh ? '已同步' : 'Synced' : zh ? '等待模型' : 'Waiting for model';
   const resizeHandle = (id: 'model' | 'spatial') => {
     const key = id === 'model' ? 'modelSize' : 'spatialSize';
     const clamp = id === 'model' ? modelCardSize : spatialCardSize;
@@ -528,19 +600,26 @@ export function WorkflowCanvas({ spatialDiagram, sessionId, language, messages, 
   return <div ref={host} className="workflow-canvas" data-testid="workflow-canvas" data-design-mode={designMode} data-canvas-mode={editingCard ? 'edit' : 'move'} aria-label={zh ? '创作画布' : 'Creation canvas'} style={{ backgroundSize: `${24 * layout.viewport.zoom}px ${24 * layout.viewport.zoom}px`, backgroundPosition: `${layout.viewport.x}px ${layout.viewport.y}px` }} tabIndex={-1} onPointerDownCapture={event => {
     if (interfaceMode && event.button === 1) { event.preventDefault(); event.stopPropagation(); openMenu({ x: event.clientX, y: event.clientY }, event.target); }
   }} onMouseDownCapture={event => { if (interfaceMode && event.button === 1) event.preventDefault(); }} onAuxClickCapture={event => { if (interfaceMode && event.button === 1) { event.preventDefault(); event.stopPropagation(); } }} onPointerDown={event => begin(event)} onLostPointerCapture={event => { if (drag.current?.pointer === event.pointerId) { suppressEditClick.current = drag.current.moved; drag.current = null; } }} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }} onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); void importFiles([...event.dataTransfer.files]); } }}>
-    <div className="canvas-toolbar">
-      <span className="flex items-center gap-2"><Workflow size={13} /><span>{zh ? '创作画布' : 'Creation canvas'}</span></span>
+    {emptyCanvas && content.ready && <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 text-sm text-[var(--muted-text)]" data-empty-canvas>
+      <ImagePlus size={36} strokeWidth={1.25} />
+      {zh ? '拖入图片或视频，或从上方添加创作卡片' : 'Drop images or videos here, or add a card above'}
+    </div>}
+    {!emptyCanvas && <div className="canvas-toolbar">
+      {!local && <span className="flex items-center gap-2"><Workflow size={13} /><span>{zh ? '创作画布' : 'Creation canvas'}</span></span>}
+      {startFlow&&<button type="button" className="canvas-section-nav" disabled={status==='running'} onClick={startFlow} title={zh?'快照、修改器与模型融合':'Snapshots, modifiers and fusion'}><Workflow size={13}/>{zh?'建模链路':'Model graph'}</button>}
       <select aria-label={zh ? '卡片连线' : 'Card connections'} value={layout.links} onChange={event => setLayout(current => ({ ...current, links: event.target.value as CanvasLayout['links'] }))}>
         <option value="straight">{zh ? '直线连接' : 'Straight lines'}</option><option value="elbow">{zh ? '折线连接' : 'Elbow lines'}</option><option value="hidden">{zh ? '隐藏连线' : 'Hide connections'}</option>
       </select>
       <button onClick={() => fit()} title={zh ? '适应画布' : 'Fit canvas'} aria-label={zh ? '适应画布' : 'Fit canvas'}><Scan size={14} /></button>
       {interfaceMode && <button className="canvas-section-nav" onClick={() => openMenu()} title={zh ? '鼠标中键 / Shift+F10' : 'Middle mouse / Shift+F10'} aria-label={zh ? '打开创作菜单' : 'Open creative menu'}><CircleDot size={14} /><span>{zh ? '中键菜单' : 'Middle-click menu'}</span></button>}
-    </div>
+    </div>}
     <input ref={mediaInput} data-testid="canvas-media-input" type="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime" multiple hidden onChange={event => { void importFiles([...event.target.files || []], mediaAt.current); mediaAt.current = undefined; event.target.value = ''; }} />
-    {!interfaceMode && <div className="canvas-add-toolbar" aria-label={zh ? '画布创作工具' : 'Canvas creation tools'}>
+    {!interfaceMode && !readOnly && <div className="canvas-add-toolbar" aria-label={zh ? '画布创作工具' : 'Canvas creation tools'}>
       <button type="button" disabled={readOnly || !content.ready || importing} onClick={() => mediaInput.current?.click()}><ImagePlus size={13} />{zh ? '添加图片 / 视频' : 'Add image / video'}</button>
-      <button type="button" disabled={readOnly || !content.ready} onClick={() => draft('image')}><Sparkles size={13} />{zh ? '生图' : 'Generate image'}</button>
-      <button type="button" disabled={readOnly || !content.ready} onClick={() => draft('text')}><FileText size={13} />{zh ? '生文' : 'Generate text'}</button>
+      {!local&&<><button type="button" disabled={readOnly || !content.ready} onClick={() => draft('image')}><Sparkles size={13} />{zh ? '生图' : 'Generate image'}</button>
+      <button type="button" disabled={readOnly || !content.ready} onClick={() => draft('text')}><FileText size={13} />{zh ? '生文' : 'Generate text'}</button></>}
+      {!primitiveDoc && <button type="button" disabled={(local || !primitives.ready) || status === 'running'} onClick={() => setGeneratePrimitives(true)}><Cuboid size={13}/>{zh ? '生成素体' : 'Generate primitives'}</button>}
+      {typeof window !== 'undefined' && !window.modelingDesktop?.getModels && <button type="button" onClick={onPrimitiveLibrary}>{zh ? '建模案例' : 'Modeling cases'}</button>}
       <span>{content.selected.length ? zh ? `已选 ${content.selected.length} 个参考` : `${content.selected.length} selected` : zh ? '支持拖入素材' : 'Drop media here'}</span>
     </div>}
     <div ref={world} className="canvas-world" style={{ transform: `translate(${layout.viewport.x}px, ${layout.viewport.y}px) scale(${layout.viewport.zoom})` }}>
@@ -549,19 +628,28 @@ export function WorkflowCanvas({ spatialDiagram, sessionId, language, messages, 
         <div className="canvas-command-body" data-canvas-scroll><p>{node.text}</p>{node.response && <p className="canvas-command-response">{node.response}</p>}{index === nodes.length - 1 && trace && <details className="canvas-trace"><summary>{zh ? '执行记录' : 'Execution trace'}</summary><pre data-canvas-scroll>{trace}</pre></details>}</div>
         <div className="canvas-card-footer"><span>{target}</span><span>{index === nodes.length - 1 ? statusLabel : zh ? '历史指令' : 'Previous command'}</span></div>
       </CanvasCard>)}
-      {!interfaceMode && <><CanvasCard id="model" editing={editingCard === 'model'} zh={zh} onBegin={begin} onEdit={edit} onMoveKey={moveKey} kind="model" title={zh ? '模型视图集合' : 'Model views'} className="canvas-card canvas-model" style={{ left: modelPoint.x, top: modelPoint.y, width: layout.modelSize.width, height: layout.modelSize.height }}>
-        <div className="canvas-model-views">{children}</div>
-        <div className="canvas-card-footer canvas-model-caption"><div className="canvas-model-title" title={modelName}>{header('model', `${zh ? '模型视图集合' : 'Model views'}${modelName ? ` · ${modelName}` : ''}`, <Cuboid size={13} />)}</div><span className="flex shrink-0 items-center gap-1.5"><i className={`size-1.5 rounded-full ${status === 'error' ? 'bg-[var(--danger)]' : 'bg-[var(--primary)]'}`} />{statusLabel}</span><button onClick={onExpand} className="flex shrink-0 items-center gap-1.5" aria-label={zh ? '展开模型视图' : 'Expand model view'}><Maximize2 size={12} />{zh ? '展开' : 'Expand'}</button></div>
+      {hasModel && <CanvasCard id="model" editing={editingCard === 'model'} zh={zh} onBegin={begin} onEdit={edit} onMoveKey={moveKey} kind="model" title={zh ? '模型视图集合' : 'Model views'} className="canvas-card canvas-model" style={{ left: modelPoint.x, top: modelPoint.y, width: layout.modelSize.width, height: layout.modelSize.height }}>
+        <div className="canvas-model-views" data-primitive-model-preview={primitiveDoc && !originalView ? '' : undefined}>{primitiveDoc && primitiveModel && !originalView ? editingProject === primitiveDoc.project.id && editingCard === 'model' ?
+          <div data-editing-primitives className="h-full w-full" onDrop={event => event.stopPropagation()}>
+            <PrimitiveCardEditor key={primitiveDoc.project.id} initialStepId={initialStepId} document={primitiveDoc} linkedImages={linkedImages} readOnly={Boolean(readOnly)} onDocumentChange={primitives.update} onContext={onPrimitiveContext} onClose={() => setEditingProject(null)} ai={local ? undefined : canvasAI} onGenerate={project=>onOpenPrimitiveCopy({project})} />
+          </div> :
+          <PrimitiveViewport parts={primitiveModel.parts} selectedIds={[]} onSelect={() => {}} mode="orbit" fitKey={primitiveDoc.project.id}/>
+          : children}</div>
+        <div className="canvas-card-footer canvas-model-caption"><div className="canvas-model-title" title={modelTitle}>{header('model', `${zh ? '模型视图集合' : 'Model views'}${modelTitle ? ` · ${modelTitle}` : ''}`, <Cuboid size={13} />)}</div><span className="flex shrink-0 items-center gap-1.5"><i className={`size-1.5 rounded-full ${status === 'error' ? 'bg-[var(--danger)]' : 'bg-[var(--primary)]'}`} />{statusLabel}</span>{primitiveDoc ? <>
+            {children && <button onClick={() => {setEditingProject(null);setOriginalView(!originalView);}}>{originalView ? '素体预览' : '原模型'}</button>}
+            {editingProject !== primitiveDoc.project.id && <button type="button" onClick={() => {setOriginalView(false);setEditingProject(primitiveDoc.project.id);}}>{zh ? '编辑素体' : 'Edit primitives'}</button>}
+          </> : <button type="button" disabled={status === 'running' || (!readOnly && (local || !primitives.ready))} onClick={() => setGeneratePrimitives(true)}>{zh ? '生成素体' : 'Generate primitives'}</button>}
+          {primitiveDoc && !originalView ? <button onClick={frameModelCard} className="flex shrink-0 items-center gap-1.5"><Scan size={12}/>{zh ? '适应卡片' : 'Fit card'}</button> : <button onClick={onExpand} className="flex shrink-0 items-center gap-1.5" aria-label={zh ? '展开模型视图' : 'Expand model view'}><Maximize2 size={12} />{zh ? '展开' : 'Expand'}</button>}</div>
         {resizeHandle('model')}
-      </CanvasCard>
+      </CanvasCard>}
       {hasSpatial ? <CanvasCard id="spatial" editing={editingCard === 'spatial'} zh={zh} onBegin={begin} onEdit={edit} onMoveKey={moveKey} kind="spatial" title={zh ? '几何关系 · 功能块' : 'Geometry · Functions'} className="canvas-card canvas-spatial" style={{ left: spatialPoint.x, top: spatialPoint.y, ...layout.spatialSize }}>
         <div className="canvas-spatial-body" data-canvas-scroll>{spatialDiagram}</div>
         <div className="canvas-card-footer canvas-spatial-caption">{header('spatial', zh ? '几何关系 · 功能块' : 'Geometry · Functions', <LayoutTemplate size={13} />)}</div>
         {resizeHandle('spatial')}
-      </CanvasCard> : null}</>}
+      </CanvasCard> : null}
       {visibleCards.map(card => <CanvasCard key={card.id} id={card.id} editing={Boolean(card.templateRole || card.interfaceTask) || editingCard === card.id} zh={zh} onBegin={begin} onEdit={edit} onMoveKey={moveKey} kind={card.templateRole ? `interface-${card.templateRole}` : card.interfaceTask ? 'interface-task' : card.kind} title={card.templateRole && card.templateRole !== 'preview' ? (zh ? interfaceFields.find(field => field.key === card.templateRole)?.zh : interfaceFields.find(field => field.key === card.templateRole)?.en) || card.title : card.title} contentId={card.id} className={`canvas-card canvas-content-card ${card.templateRole || card.interfaceTask ? 'interface-template-card' : card.kind === 'image' && card.imageUrl ? 'canvas-image-node' : ''} ${content.selected.includes(card.id) ? 'is-selected' : ''}`} style={{ left: point(card.id).x, top: point(card.id).y, width: contentSize(card).width, ...(card.templateRole || card.interfaceTask ? { height: contentSize(card).height } : {}) }}>
         <fieldset disabled={readOnly || (interfaceMode && ui.busy && !card.templateRole && !card.interfaceTask && !content.running[card.id])}>
-          {card.templateRole ? <InterfaceDesignCard card={card} settings={ui.settings} zh={zh} header={header} busy={ui.busy} importing={ui.importing} batch={ui.batch} outputCount={visibleCards.filter(item => !item.templateRole && item.imageUrl).length} onChange={ui.change} onStyleFiles={files => void ui.importStyles(files)} onRun={() => void ui.generate()} onStop={() => void ui.stop()} onShowResults={() => fit('results')} onRemove={() => { leaveEditing(); content.remove(card.id); }} onRemoveSet={removeTemplate} /> : card.interfaceTask ? <InterfaceTaskCard card={card} cards={visibleCards} zh={zh} header={header} busy={ui.busy || ui.importing} batch={ui.batch} onChange={patch => content.update(card.id, patch)} onRun={() => void ui.runTask(card)} onStop={() => void ui.stop()} onRemove={() => content.remove(card.id)} onShowResult={showResult} /> : <CanvasContentCard ref={editingCard === card.id ? activeContentEditor : undefined} card={card} zh={zh} header={header} selected={content.selected.includes(card.id)} busy={Boolean(content.running[card.id]) || Boolean(modelBusy[card.id])} statusMessage={modelBusy[card.id]} error={content.cardErrors[card.id]} capabilities={content.capabilities} onChange={patch => content.update(card.id, patch)} onToggle={() => content.toggle(card.id)} onRemove={() => { leaveEditing(); discardModelRun(card.id); content.remove(card.id); }} onRun={() => card.operation === 'model' ? void runModelCard(card) : void content.run(card.id)} onStop={() => card.operation === 'model' ? stopModelCard(card) : void content.stop(card.id)} onAnalyze={() => draft('understand', [card.id])} onGenerate={() => draft('image', [card.id])} onUseSelection={() => content.update(card.id, { sourceIds: [...new Set([...content.selected.filter(id => id !== card.id), ...(interfaceMode ? ['interface-preview'] : [])])] })} onReveal={reveal} />}
+          {card.templateRole ? <InterfaceDesignCard card={card} settings={ui.settings} zh={zh} header={header} busy={ui.busy} importing={ui.importing} batch={ui.batch} outputCount={visibleCards.filter(item => !item.templateRole && item.imageUrl).length} onChange={ui.change} onStyleFiles={files => void ui.importStyles(files)} onRun={() => void ui.generate()} onStop={() => void ui.stop()} onShowResults={() => fit('results')} onRemove={() => { leaveEditing(); content.remove(card.id); }} onRemoveSet={removeTemplate} /> : card.interfaceTask ? <InterfaceTaskCard card={card} cards={visibleCards} zh={zh} header={header} busy={ui.busy || ui.importing} batch={ui.batch} onChange={patch => content.update(card.id, patch)} onRun={() => void ui.runTask(card)} onStop={() => void ui.stop()} onRemove={() => content.remove(card.id)} onShowResult={showResult} /> : <CanvasContentCard ref={editingCard === card.id ? activeContentEditor : undefined} card={card} zh={zh} header={header} selected={content.selected.includes(card.id)} busy={Boolean(content.running[card.id]) || Boolean(modelBusy[card.id])} statusMessage={modelBusy[card.id]} error={content.cardErrors[card.id]} capabilities={content.capabilities} onChange={patch => content.update(card.id, patch)} onToggle={() => content.toggle(card.id)} onRemove={() => { leaveEditing(); discardModelRun(card.id); content.remove(card.id); }} onRun={() => card.operation === 'model' ? void runModelCard(card) : void content.run(card.id)} onStop={() => card.operation === 'model' ? stopModelCard(card) : void content.stop(card.id)} onAnalyze={local?undefined:() => draft('understand', [card.id])} onGenerate={local?undefined:() => draft('image', [card.id])} onUseSelection={() => content.update(card.id, { sourceIds: [...new Set([...content.selected.filter(id => id !== card.id), ...(interfaceMode ? ['interface-preview'] : [])])] })} onReveal={reveal} />}
         </fieldset>
       </CanvasCard>)}
       {wire && <svg className="canvas-wire" aria-hidden="true"><path d={`M ${wire.start.x} ${wire.start.y} C ${wire.start.x - Math.max(48, Math.abs(wire.at.x - wire.start.x) * 0.5)} ${wire.start.y}, ${wire.at.x + Math.max(48, Math.abs(wire.at.x - wire.start.x) * 0.5)} ${wire.at.y}, ${wire.at.x} ${wire.at.y}`} /><circle cx={wire.at.x} cy={wire.at.y} r="4" /></svg>}
@@ -569,7 +657,7 @@ export function WorkflowCanvas({ spatialDiagram, sessionId, language, messages, 
     <CanvasConnections world={world} nodes={connectionNodes} connections={connections} anchors={layout.anchors} viewport={layout.viewport} style={layout.links} zh={zh} onChange={changeAnchor} />
     <div className="canvas-ports">{portCards.map(card => {
       const at = point(card.id), size = contentSize(card);
-      return <button key={card.id} type="button" className={`canvas-port${hoveredPort === card.id ? ' is-visible' : ''}`} data-canvas-port={card.id} aria-label={`${zh ? '从图片生成' : 'Generate from image'} · ${card.title}`} title={zh ? `按住拖出连线，选择生成文字 / 图片${interfaceMode ? '' : ' / 模型'}` : `Drag out a line to generate text / image${interfaceMode ? '' : ' / model'}`} style={{ left: layout.viewport.x + at.x * layout.viewport.zoom, top: layout.viewport.y + (at.y + size.height / 2) * layout.viewport.zoom }} onPointerDown={event => startWire(event, card.id)} />;
+      return <button key={card.id} type="button" className={`canvas-port${hoveredPort === card.id ? ' is-visible' : ''}`} data-canvas-port={card.id} aria-label={`${zh ? '从图片生成' : 'Generate from image'} · ${card.title}`} title={local ? '拖出连线，连接模型参考' : zh ? `按住拖出连线，选择生成文字 / 图片${interfaceMode ? '' : ' / 模型'}` : `Drag out a line to generate text / image${interfaceMode ? '' : ' / model'}`} style={{ left: layout.viewport.x + at.x * layout.viewport.zoom, top: layout.viewport.y + (at.y + size.height / 2) * layout.viewport.zoom }} onPointerDown={event => startWire(event, card.id)} />;
     })}</div>
     {interfaceMode && menu && <CanvasRadialMenu key={menu.key} point={menu.point} categories={categories} zh={zh} onSelect={selectMenu} onClose={closeMenu} />}
     {wireMenu && <fieldset className="canvas-wire-menu" data-canvas-wire-menu
@@ -578,12 +666,26 @@ export function WorkflowCanvas({ spatialDiagram, sessionId, language, messages, 
         left: 'clamp(8px, ' + wireMenu.point.x + 'px, 100% - 180px)',
         top: 'clamp(8px, ' + wireMenu.point.y + 'px, 100% - 140px)',
       }}>
-      <button type="button" onClick={() => selectWireMenu('text')}><FileText size={13} />{zh ? '生成文字' : 'Generate text'}</button>
-      <button type="button" onClick={() => selectWireMenu('image')}><Sparkles size={13} />{zh ? '生成图片' : 'Generate image'}</button>
-      {!interfaceMode && <button type="button" onClick={() => selectWireMenu('model')}><Cuboid size={13} />{zh ? '生成模型' : 'Generate model'}</button>}
+      {!local&&<><button type="button" onClick={() => selectWireMenu('text')}><FileText size={13} />{zh ? '生成文字' : 'Generate text'}</button>
+      <button type="button" onClick={() => selectWireMenu('image')}><Sparkles size={13} />{zh ? '生成图片' : 'Generate image'}</button></>}
+      {primitiveDoc && !originalView && !readOnly && <button onClick={() => {linkImage(wireMenu.sourceId, Boolean(layout.primitiveImageIds?.includes(wireMenu.sourceId))); setWireMenu(null);}}><Cuboid size={13}/>{layout.primitiveImageIds?.includes(wireMenu.sourceId) ? '断开模型参考' : '连接到模型卡'}</button>}
+      {!local && !interfaceMode && <button type="button" onClick={() => selectWireMenu('model')}><Cuboid size={13} />{zh ? '生成模型' : 'Generate model'}</button>}
     </fieldset>}
+    {!local && generatePrimitives && <PrimitiveGenerator ai={local ? undefined : canvasAI} key={primitiveKey} sources={primitiveSources} language={language}
+      initialReferences={visibleCards.flatMap<ModelingReference>(card => {
+        if (!content.selected.includes(card.id)) return [];
+        return card.imageUrl ? [{ id: card.id, name: card.title, kind: 'image', imageUrl: card.imageUrl, intent: 'all' }]
+          : card.frames?.map((frame, i) => ({ ...frame, id: card.id + ':' + i })) ?? [];
+      })}
+      onClose={() => setGeneratePrimitives(false)} onAccept={async project => {
+      if (readOnly) { await onOpenPrimitiveCopy({project}); return; }
+      await primitives.attach({project});
+      for (const card of visibleCards) if (card.imageUrl && content.selected.includes(card.id)) linkImage(card.id);
+      setEditingProject(project.id); frameModelCard();
+    }}/>}
+    {!local && primitives.error && <div className="canvas-error-banner" role="alert">{primitives.error}<button onClick={primitives.reload}>重试</button></div>}
     {content.error && <div className="canvas-error-banner" role="alert">{content.error}<button type="button" onClick={() => content.setError('')} aria-label={zh ? '关闭提示' : 'Dismiss'}>×</button></div>}
-    <output className="canvas-help">{storageError ? zh ? '画布布局暂未保存，本次仍可使用' : 'Layout could not be saved' : interfaceMode ? zh ? '中键：圆环菜单 · 悬停图片左缘拉线生成 · 拖动空白平移 · 滚轮缩放' : 'Middle click: creative menu · Hover an image edge to generate · Drag background to pan · Scroll to zoom' : editingCard ? zh ? '编辑卡片中 · 点击空白处或 Esc 返回移动' : 'Editing card · Click background or Esc to return to moving' : zh ? '拖动卡片移动 · 单击编辑 · 悬停图片左缘拉线生成 · 空白处平移' : 'Drag cards to move · Click to edit · Hover an image edge to generate · Drag background to pan'}</output>
+    {(!emptyCanvas || storageError) && <output className="canvas-help">{storageError ? zh ? '画布布局暂未保存，本次仍可使用' : 'Layout could not be saved' : interfaceMode ? zh ? '中键：圆环菜单 · 悬停图片左缘拉线生成 · 拖动空白平移 · 滚轮缩放' : 'Middle click: creative menu · Hover an image edge to generate · Drag background to pan · Scroll to zoom' : local ? '拖动素材或模型卡 · 从图片左缘连线到模型 · 滚轮缩放' : editingCard ? zh ? '编辑卡片中 · 点击空白处或 Esc 返回移动' : 'Editing card · Click background or Esc to return to moving' : zh ? '拖动卡片移动 · 单击编辑 · 悬停图片左缘拉线生成 · 空白处平移' : 'Drag cards to move · Click to edit · Hover an image edge to generate · Drag background to pan'}</output>}
     <div className="canvas-zoom"><button aria-label={zh ? '缩小画布' : 'Zoom out'} onClick={() => zoom(1 / 1.2)}><Minus size={13} /></button><span>{Math.round(layout.viewport.zoom * 100)}%</span><button aria-label={zh ? '放大画布' : 'Zoom in'} onClick={() => zoom(1.2)}><Plus size={13} /></button></div>
     {videoFiles[0] && <VideoReferencePicker key={`${videoFiles[0].file.name}-${videoFiles[0].file.lastModified}`} file={videoFiles[0].file} capacity={16} language={language} onConfirm={importFrames} onCancel={() => setVideoFiles(files => files.slice(1))} />}
   </div>;

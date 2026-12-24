@@ -42,7 +42,7 @@ function parseObject(value) {
 
 function normalizedStatuses(statuses) {
   const byId = new Map((Array.isArray(statuses) ? statuses : []).map(status => [status?.id, status]));
-  return Object.values(modelingPlatformDefinitions).map(platform => {
+  return Object.values(modelingPlatformDefinitions).filter(platform => platform.executionMode === 'live').map(platform => {
     const status = byId.get(platform.id);
     return {
       ...platform,
@@ -104,15 +104,15 @@ ${JSON.stringify(platforms)}
 
 选择原则：
 - 只推荐完成任务真正需要的平台；一个平台足够时不要为了展示而多选。
-- 建筑轴网、二维曲线、NURBS 和参数化优先 Rhino；二维工程出图可加入 AutoCAD。
+- 建筑轴网、二维曲线、NURBS 和参数化优先 Rhino。
 - 角色、动画、网格、材质、渲染、布料优先 Blender。
-- 精确实体、机械布尔和拓扑验证优先 BRep；机械特征或装配可加入 SolidWorks。
+- 精确实体、机械布尔和拓扑验证优先 BRep。
 - 多平台时给出有顺序的交接流程，例如 Rhino 建精确曲面后 Blender 做材质渲染。
-- state=setup 或 executionMode=plan-only 的平台可以推荐，但必须在 reason 中明确当前只能生成方案、需要适配器后才能自动启动。
+- 只能选择上方列出的平台。
 - 不要把用户当前偏好当作硬性指令；任务能力匹配更重要。
 
 JSON 格式：
-{"summary":"给用户的简短说明","recommendations":[{"id":"rhino|blender|brep|autocad|solidworks","role":"该平台负责什么","reason":"选择原因"}],"workflow":[{"platformId":"rhino","action":"本阶段动作","handoff":"交给下一平台的数据或空字符串"}]}`;
+{"summary":"给用户的简短说明","recommendations":[{"id":"${platforms.map(platform => platform.id).join('|')}","role":"该平台负责什么","reason":"选择原因"}],"workflow":[{"platformId":"rhino","action":"本阶段动作","handoff":"交给下一平台的数据或空字符串"}]}`;
 }
 
 export async function recommendModelingPlatforms(input, { config, request = fetch, signal, statuses = [], emit = () => {} } = {}) {

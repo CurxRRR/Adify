@@ -75,7 +75,7 @@ export async function verifySpatialCanvas(window, output) {
   await execute(`
     document.querySelector('[aria-label="Toggle creation canvas"]').click(); await wait(100);
     check(!document.querySelector('[data-canvas-card="spatial"]') && !document.querySelector('[data-spatial-presentation="panel"]'), 'Viewport does not show a docked spatial panel');
-    const view = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'View');
+    const view = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Spatial diagram');
     check(view, 'Completed spatial results expose an explicit View action');
     view.click(); await wait(100);
     const dialog = document.querySelector('[aria-label="Geometry and functional blocks"]');

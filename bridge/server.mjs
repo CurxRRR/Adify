@@ -25,6 +25,13 @@ const allowedOrigins = new Set([
   'http://localhost:3000',
   'http://127.0.0.1:3000',
 ]);
+// A second local worktree may serve its preview on another port. Keep the
+// default unchanged and only accept the explicitly chosen loopback port.
+const previewPort = Number(runtimeEnvironment.MODELING_UI_PORT);
+if (Number.isInteger(previewPort) && previewPort > 0 && previewPort <= 65535) {
+  allowedOrigins.add('http://127.0.0.1:' + previewPort);
+  allowedOrigins.add('http://localhost:' + previewPort);
+}
 
 const software = [
   { id: 'brep', name: 'BRep', port: null, adapter: 'USD BRep' },

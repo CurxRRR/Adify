@@ -13,7 +13,7 @@ type Props = {
   statusMessage?: string;
   capabilities?: CanvasCapabilities; header: (id: string, title: string, icon: ReactNode) => ReactNode;
   onChange: (patch: Partial<CanvasContent>) => void; onToggle: () => void; onRemove: () => void;
-  onRun: () => void; onStop: () => void; onAnalyze: () => void; onGenerate: () => void; onUseSelection: () => void;
+  onRun: () => void; onStop: () => void; onAnalyze?: () => void; onGenerate?: () => void; onUseSelection: () => void;
   onReveal: (element: HTMLElement) => void;
 };
 
@@ -52,8 +52,8 @@ export function CanvasContentCard({ ref: editorRef, card, zh, selected, busy, er
       <label><input type="checkbox" checked={selected} disabled={!output} onChange={onToggle} />{zh ? '选为参考' : 'Use as reference'}</label>
       <span className="ml-auto" />
       {imageOnly && <button type="button" onClick={() => setSettingsOpen(value => !value)} aria-expanded={settingsOpen} aria-label={zh ? '图片设置' : 'Image settings'} title={zh ? '图片设置' : 'Image settings'}><SlidersHorizontal size={13} /></button>}
-      {(card.imageUrl || card.frames?.length) && <button type="button" onClick={onAnalyze} title={zh ? '理解内容' : 'Understand content'}><ScanEye size={13} />{zh ? '理解' : 'Understand'}</button>}
-      {card.imageUrl && <button type="button" onClick={onGenerate} title={zh ? '参考这张图生成' : 'Generate from this image'}><Sparkles size={13} />{zh ? '生成' : 'Generate'}</button>}
+      {onAnalyze && (card.imageUrl || card.frames?.length) && <button type="button" onClick={onAnalyze} title={zh ? '理解内容' : 'Understand content'}><ScanEye size={13} />{zh ? '理解' : 'Understand'}</button>}
+      {onGenerate && card.imageUrl && <button type="button" onClick={onGenerate} title={zh ? '参考这张图生成' : 'Generate from this image'}><Sparkles size={13} />{zh ? '生成' : 'Generate'}</button>}
       {(card.imageUrl || card.text) && <button type="button" onClick={download} aria-label={zh ? '下载内容' : 'Download content'}><Download size={13} /></button>}
       <button type="button" disabled={busy} onClick={onRemove} aria-label={zh ? '删除内容卡片' : 'Delete content card'}><Trash2 size={13} /></button>
     </div>;

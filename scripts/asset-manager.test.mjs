@@ -9,6 +9,13 @@ const assets = [
   { id: 'c', name: 'Pavilion', nameZh: '亭子', domain: 'architecture', kind: 'scene', tags: [], collections: [], updatedAt: '2026-01-03', representations: [source('lost.blend', 'blender', 'blend', false)] },
 ];
 
+await test('design-scene organization uses model labels without replacing user domains', () => {
+  const groups = organizeAssets(assets, 'design', 'zh', 'name');
+  assert.equal(groups.find(group=>group.label==='机械与工业装备').models.length,2);
+  assert.equal(groups.find(group=>group.label==='建筑与空间').models[0].id,'c');
+  assert.equal(assets[0].domain,'mechanical');
+});
+
 await test('asset filters combine keywords, metadata and source conditions without cross-source false matches', () => {
   const filter = patch => filterAssets(assets, { ...EMPTY_ASSET_FILTERS, ...patch }).map(item => item.id);
   assert.deepEqual(filter({ query: '外壳 圆角', domain: 'mechanical', application: 'brep' }), ['a']);

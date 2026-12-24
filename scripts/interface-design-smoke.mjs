@@ -337,7 +337,13 @@ if (!process.versions.electron) {
       await wait(50);
       check(document.querySelector('[data-canvas-card="interface-elements"]').style.left === '16px', 'Template headers retain movement');
       checkTemplateConnections();
-      mode('game'); await wait(150); check(document.querySelector('.model-view-layout'), 'Game mode retains 3D views');
+      mode('game'); await wait(150);
+      check(document.querySelector('[data-empty-model]') && document.querySelector('[aria-label="Design presets"]'), 'An empty game project offers its presets before a model exists');
+      document.querySelector('[aria-label="切换创作画布"]').click(); await wait(200);
+      check(document.querySelector('[data-empty-canvas]') && !document.querySelector('.model-view-layout, [data-canvas-card]'), 'No empty model or fake command card before a model is loaded');
+      document.querySelector('[aria-label="切换创作画布"]').click(); await wait(100);
+      mode(''); await wait(100);
+      check(!document.querySelector('[aria-label="Design presets"]') && document.querySelector('[data-active-method]'), 'General modeling can be restored without losing the current conversation');
       mode('interface'); await wait(350);
       check(document.querySelector('textarea[aria-label="UI 目的"]').value === 'Find quests and join a party.', 'Switching modes preserves manual purpose');
       check(document.querySelector('[data-canvas-card="interface-elements"]').style.left === '16px', 'Vertical layout remains independently movable');

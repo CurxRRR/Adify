@@ -1,4 +1,19 @@
-export type AssetOrganization = 'domain' | 'collection' | 'application' | 'kind' | 'tag';
+import { inferCategory, profiles } from './design-study.ts';
+import type { DesignCategory } from './primitive-model';
+export type AssetOrganization = 'domain' | 'collection' | 'application' | 'kind' | 'tag' | 'design';
+const designLabels: Record<DesignCategory,string> = {
+  machine:'Industrial machinery', transport:'Mobility & robotics', architecture:'Architecture & spaces',
+  furniture:'Furniture & joinery', electronics:'Lighting & electronics', wearable:'Wearables & ergonomics',
+  vessel:'Vessels & packaging',creative:'Digital assets',general:'General geometry',
+};
+function assetCategory(model:DesktopModel) {
+  const detected=inferCategory({name:[model.nameZh,model.name,...model.tags].join(' '),parts:[]});
+  if(detected!=='general')return detected;
+  if(model.domain==='mechanical')return 'machine';
+  if(model.domain==='architecture')return 'architecture';
+  if(model.domain==='character'||model.domain==='environment')return 'creative';
+  return 'general';
+}
 export type AssetFilters = { query: string; domain: string; kind: string; application: string; format: string; status: string };
 export const EMPTY_ASSET_FILTERS: AssetFilters = { query: '', domain: '', kind: '', application: '', format: '', status: '' };
 
@@ -39,12 +54,13 @@ export function organizeAssets(models: DesktopModel[], organization: AssetOrgani
     return recent || (language === 'zh' ? a.nameZh : a.name).localeCompare(language === 'zh' ? b.nameZh : b.name, language, { numeric: true }) || a.id.localeCompare(b.id);
   });
   for (const model of ordered) {
-    const values = organization === 'collection' ? model.collections : organization === 'tag' ? model.tags : organization === 'application' ? model.representations.map(item => item.application) : [model[organization]];
+    const values = organization === 'design' ? [assetCategory(model)] : organization === 'collection' ? model.collections : organization === 'tag' ? model.tags : organization === 'application' ? model.representations.map(item => item.application) : [model[organization]];
     for (const value of new Set(values.length ? values : [''])) groups.set(value, [...(groups.get(value) || []), model]);
   }
   return [...groups].map(([value, assets]) => ({
     key: `${organization}:${value}`,
-    label: value ? ['collection', 'tag'].includes(organization) ? value : assetLabel(value, language) : language === 'zh' ? organization === 'collection' ? '未加入集合' : organization === 'tag' ? '无标签' : '未分类' : organization === 'collection' ? 'No collection' : organization === 'tag' ? 'Untagged' : 'Uncategorized',
+    label: organization === 'design' ? (language==='zh'?profiles[value as DesignCategory].title:designLabels[value as DesignCategory]) :
+      value ? ['collection', 'tag'].includes(organization) ? value : assetLabel(value, language) : language === 'zh' ? organization === 'collection' ? '未加入集合' : organization === 'tag' ? '无标签' : '未分类' : organization === 'collection' ? 'No collection' : organization === 'tag' ? 'Untagged' : 'Uncategorized',
     models: assets,
   })).sort((a, b) => a.label.localeCompare(b.label, language, { numeric: true }));
 }

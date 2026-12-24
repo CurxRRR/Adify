@@ -130,6 +130,11 @@ interface Window {
     platform: string;
     smokeTest: boolean;
     getCanvasCapabilities: () => Promise<CanvasCapabilities>;
+    connectGpt63?: () => Promise<
+      { ok: true; model: string; reported: string } |
+      { ok: false; reason: 'key' | 'model' | 'network' | 'http' | 'tool'; status?: number }
+    >;
+    locateConfig?: () => Promise<boolean>;
     generateCanvas: (input: CanvasGenerationInput) => Promise<CanvasGenerationResult>;
     cancelCanvas: (id: string) => Promise<{ cancelled: boolean }>;
     getRhinoSnapshot: (revision?: string) => Promise<import('../components/rhino-live-view').RhinoSnapshot | { unchanged: true; revision: string }>;

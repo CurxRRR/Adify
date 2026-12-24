@@ -1,0 +1,412 @@
+/* Browser shell. The editor, chat, node board and dialogs use the shared desk skin. */
+.adify-web {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--app-bg);
+  font:
+    13px/1.45 'Segoe UI',
+    'Microsoft YaHei UI',
+    sans-serif;
+}
+.aw-shell {
+  display: grid;
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) var(
+      --pane-chat,
+      clamp(268px, 22vw, 320px)
+    );
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+}
+.adify-web[data-conversation='closed'] .aw-shell {
+  grid-template-columns: minmax(0, 1fr);
+}
+.adify-web[data-conversation='closed'] .aw-chat {
+  display: none;
+}
+.aw-editor,
+.aw-chat {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.aw-chat {
+  border-left: 1px solid var(--line);
+  background: var(--panel);
+}
+.aw-bar,
+.aw-brand,
+.aw-bar button,
+.aw-bar a,
+.aw-bar output,
+.aw-chat-actions,
+.aw-chat-actions span,
+.aw-chat-actions button,
+.aw-editor .model-toolbar button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.aw-bar {
+  --bar-height: 40px;
+  flex: none;
+  min-height: var(--bar-height);
+  align-items: stretch;
+  gap: 0;
+  font-size: 12px;
+  background: var(--titlebar);
+  border-bottom: 1px solid var(--line);
+}
+.aw-brand {
+  font:
+    650 16px/1 'Segoe UI',
+    sans-serif;
+  letter-spacing: -0.4px;
+  padding-right: 18px;
+  gap: 11px;
+}
+.aw-brand > span {
+  width: var(--bar-height);
+  align-self: stretch;
+  background: #cef20d url('../public/adify-logo.svg') center/58% no-repeat;
+}
+.aw-space {
+  flex: 1;
+  min-width: 0;
+}
+.aw-bar button,
+.aw-bar a,
+.aw-trials {
+  min-height: var(--bar-height);
+  padding: 0 14px;
+  border: 0;
+  border-left: 1px solid var(--line);
+  cursor: pointer;
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+}
+.aw-bar button[aria-label='使用说明'],
+.aw-bar button[aria-label='切换主题'] {
+  justify-content: center;
+  width: var(--bar-height);
+  padding: 0;
+}
+.aw-bar svg,
+.aw-editor .model-toolbar svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  stroke-width: 1.65;
+}
+.aw-bar output,
+.aw-chat-actions {
+  color: var(--muted-text);
+  font-size: 11px;
+}
+.aw-bar output {
+  padding: 0 15px;
+}
+.aw-secondary {
+  margin-left: -7px;
+}
+.aw-bar button[aria-expanded='true'] {
+  color: var(--signal);
+  box-shadow: inset 0 -2px var(--signal);
+}
+.aw-editor .model-toolbar {
+  justify-content: space-between;
+  padding: 0 0 0 13px;
+  font-size: 13px;
+}
+.aw-canvas-name {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.aw-canvas-name span {
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  padding-left: 12px;
+  margin-left: 4px;
+  color: var(--muted-text);
+  font-size: 12px;
+  border-left: var(--rule);
+}
+.aw-editor .model-toolbar button {
+  align-self: stretch;
+  padding: 0 14px;
+  border-left: 1px solid var(--line);
+  color: var(--signal);
+}
+.aw-trials {
+  max-width: 39vw;
+  min-width: 0;
+  background: var(--panel);
+  color: var(--signal);
+  border-right: 1px solid var(--line);
+}
+.aw-check {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aw-editor .aw-switch {
+  white-space: nowrap;
+  flex: none;
+}
+.aw-error {
+  display: flex;
+  justify-content: space-between;
+  background: var(--panel);
+  color: var(--danger);
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.aw-guide {
+  display: grid;
+  color: var(--muted-text);
+}
+.aw-guide p {
+  padding: 12px 16px;
+}
+.aw-guide p + p {
+  border-top: 1px solid var(--line);
+}
+.aw-guide b {
+  display: block;
+  color: var(--text);
+  margin-bottom: 2px;
+}
+
+.pw-dock .aw-cases {
+  height: auto;
+  flex: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+}
+.aw-cases .asset-manager-heading {
+  height: 42px;
+}
+.aw-case-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.pc-editor .aw-case-list button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  text-align: left;
+  padding-right: 13px;
+  position: relative;
+  min-height: 36px;
+}
+.aw-case-list button + button {
+  border-top: 1px solid var(--line);
+}
+.aw-case-list b {
+  flex: 1;
+  font-size: 12px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aw-case-list button span {
+  width: 60px;
+  height: 42px;
+  flex: none;
+  background-size: cover;
+  background-position: center;
+}
+.aw-case-list small {
+  font:
+    11px/1.4 Consolas,
+    monospace;
+  color: var(--muted-text);
+}
+.pc-editor .aw-case-list button[aria-pressed='true'] {
+  background: var(--signal-soft);
+  color: var(--signal);
+}
+.aw-case-list button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--signal);
+}
+.pc-editor .aw-case-list .aw-all-docs {
+  font-size: 12px;
+  color: var(--muted-text);
+  padding-left: 13px;
+  gap: 9px;
+}
+.aw-case-list .aw-all-docs svg:last-child {
+  margin-left: auto;
+}
+.aw-chat-actions {
+  gap: 12px;
+  height: 100%;
+}
+.aw-chat-actions span::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: var(--signal);
+}
+.aw-chat-actions button {
+  height: 100%;
+  padding-inline: 11px;
+  border-left: 1px solid var(--line);
+}
+.aw-chat-welcome {
+  font-size: 12px;
+}
+.aw-chat-welcome header {
+  padding: 16px 14px 13px;
+}
+.aw-chat-welcome strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.aw-chat-welcome p,
+.aw-chat-welcome small {
+  color: var(--muted-text);
+  line-height: 1.7;
+  font-size: 12px;
+}
+.aw-chat-welcome p {
+  margin-top: 5px;
+}
+.aw-chat-welcome small {
+  display: block;
+  padding: 11px 14px;
+  color: var(--soft-text);
+  font-size: 11px;
+}
+.aw-chat-welcome button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-height: 42px;
+  text-align: left;
+  color: var(--text);
+  padding: 8px 14px;
+  border-block: 1px solid var(--line);
+  background: var(--surface);
+}
+.aw-chat-welcome button + button {
+  border-top: 0;
+}
+.aw-chat-welcome button svg {
+  color: var(--muted-text);
+  flex: none;
+}
+.aw-chat-welcome button:hover svg {
+  color: var(--signal);
+}
+.aw-chat .chat-title {
+  padding-right: 0;
+  height: 42px;
+}
+.aw-chat .chat-context {
+  padding: 0 13px 0 0;
+}
+.aw-chat .chat-context button {
+  min-height: 35px;
+  color: var(--text);
+  border-right: 1px solid var(--line);
+  padding: 0 14px;
+}
+.aw-chat .chat-context button svg {
+  color: var(--muted-text);
+}
+.aw-bar :is(button, a):hover,
+.aw-editor .model-toolbar button:hover,
+.aw-chat-welcome button:hover,
+.pc-editor .aw-case-list button:hover {
+  color: var(--signal);
+  background: var(--hover);
+}
+@media (max-width: 929px) {
+  .aw-shell > .studio-divider {
+    display: none;
+  }
+  .aw-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .aw-chat {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 15;
+    width: min(95%, 320px);
+  }
+  .aw-bar output,
+  .aw-download span {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .aw-bar {
+    --bar-height: 36px;
+  }
+  .aw-brand {
+    padding-right: 9px;
+    gap: 6px;
+    font-size: 14px;
+  }
+  .aw-secondary,
+  .aw-bar button[aria-label='切换建模对话'] span {
+    display: none;
+  }
+  .aw-bar button,
+  .aw-bar a {
+    padding-inline: 8px;
+    font-size: 11px;
+    gap: 4px;
+  }
+  .aw-bar:has(.aw-trials) {
+    flex-wrap: wrap;
+  }
+  .aw-trials {
+    order: 2;
+    flex: 1 0 100%;
+    max-width: 100%;
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+@media (max-width: 405px) {
+  .aw-brand {
+    font-size: 0;
+    padding: 0;
+    gap: 0;
+  }
+  .aw-bar button,
+  .aw-bar a {
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 335px) {
+  .aw-bar {
+    --bar-height: 32px;
+  }
+  .aw-bar button,
+  .aw-bar a {
+    padding-inline: 5px;
+  }
+}

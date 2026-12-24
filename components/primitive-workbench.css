@@ -1,0 +1,239 @@
+/* The full workbench uses the original split-view component and one inspector.
+   Compact model cards keep their own flex layout on the spatial canvas. */
+.pc-editor.pw-editor {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+}
+.pw-editor > .pc-work {
+  display: contents;
+}
+.pw-editor > .pc-head {
+  grid-area: 1 / 2;
+  min-height: 43px;
+  padding-inline: 9px;
+  gap: 4px;
+}
+.pw-editor > .pc-work > :is(.model-view-layout, .pc-view) {
+  grid-area: 2 / 2;
+}
+.pw-editor > .pc-error {
+  grid-area: 3 / 2;
+}
+.pw-editor > .pc-history {
+  grid-area: 4 / 2;
+  max-height: 30dvh;
+}
+.pw-editor .pw-dock {
+  grid-area: 1 / 1 / 5 / 2;
+  width: var(--pane-dock, clamp(254px, 20.5vw, 308px));
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  border-right: 1px solid var(--pc-line);
+  overflow: hidden;
+  background: var(--pc-bg);
+  z-index: 7;
+}
+.pw-editor[data-dock='hidden'] .pw-dock {
+  display: none;
+}
+.pw-editor .pc-work .pw-dock .pc-drawer,
+.aw-editor .pw-editor .pc-work .pw-dock .pc-drawer.pc-study {
+  flex: 1;
+  position: relative;
+  inset: auto;
+  width: 100%;
+  max-width: none;
+  height: auto;
+  max-height: none;
+  border: 0;
+  box-shadow: none;
+}
+.pw-editor .pc-work .pw-dock .pc-drawer .pc-drawer-head {
+  display: flex;
+  min-height: 39px;
+  padding: 5px 12px;
+  color: var(--signal);
+  font-size: 12px;
+}
+.pw-editor .pc-drawer-content {
+  scrollbar-gutter: stable;
+}
+.pw-editor .pw-dock .ds-panel {
+  gap: 9px;
+  padding: 10px 11px;
+}
+.pw-editor .pw-dock .ds-panel .ds-tabs {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.pw-editor .pw-dock .ds-panel .ds-sections {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.pw-editor .pw-dock .ds-panel .ds-adjust {
+  padding: 7px 8px;
+}
+.pw-editor .pw-dock .ds-panel .ds-adjust input[type='number'] {
+  width: 72px;
+}
+.pw-editor .pw-dock .ds-panel .ds-driver-name {
+  font-size: 11px;
+}
+.pw-editor .pw-dock .ds-panel .ds-visual {
+  gap: 4px 10px;
+}
+.pw-editor .pw-dock .ds-panel .ds-save {
+  margin-bottom: -5px;
+}
+.pw-editor .pw-dock .ds-panel .ds-ends {
+  display: flex;
+}
+.pw-editor .pw-open-modifiers,
+.pw-editor .pw-dock-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 7px;
+  color: var(--pc-muted);
+  font-size: 12px;
+  flex: none;
+}
+.pw-editor .pw-dock-toggle:hover,
+.pw-editor .pw-dock-toggle[aria-expanded='false'] {
+  color: var(--signal);
+  background: var(--signal-soft);
+}
+.pw-editor .model-pane-body > .pc-view {
+  height: 100%;
+  width: 100%;
+}
+.pw-editor .pc-work:has(.pc-study) .model-pane-body .pc-selection {
+  display: block;
+}
+.pw-editor .pw-projection {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--workspace);
+  background-image: radial-gradient(
+    ellipse at center,
+    var(--raised),
+    var(--workspace) 75%
+  );
+  padding: 0;
+  overflow: hidden;
+  cursor: crosshair;
+}
+.pw-projection canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.pw-editor .model-quad-cell {
+  border: 1px solid var(--pc-line);
+  background: var(--workspace);
+}
+.pw-editor .model-quad-cell:focus-within {
+  border-color: var(--signal-border);
+}
+.pw-editor .model-view-direction {
+  font-size: 10px;
+  gap: 4px;
+  padding: 4px 5px;
+}
+.pw-editor .model-view-direction select {
+  background: var(--panel);
+  border: 0;
+  color: var(--muted-text);
+}
+.pw-editor .model-view-restore {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.pw-editor .model-pane-header button:hover {
+  color: var(--signal);
+  background: var(--signal-soft);
+}
+.pw-editor .pc-work .pc-tools {
+  top: 8px;
+  left: 8px;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 3px;
+}
+.pw-editor .pc-work .pc-view .pc-tools.pc-render-tools {
+  left: auto;
+  right: 8px;
+  top: 8px;
+}
+.pw-editor .pc-work .pc-view .pc-tools button {
+  padding: 3px;
+  min-width: 24px;
+  min-height: 26px;
+}
+.pw-editor .pc-work .pc-view .pc-tools button svg {
+  width: 14px;
+  height: 14px;
+}
+.pw-editor .pc-head .pc-actions button {
+  min-width: 26px;
+  min-height: 28px;
+  padding: 4px 6px;
+}
+.pw-editor .pc-head .pc-actions button > span {
+  font-size: 11px;
+}
+.pw-editor .pc-head .pc-name {
+  flex: 0 1 auto;
+}
+.pw-editor .pc-head .pc-name b {
+  font-size: 12px;
+}
+.pw-editor .pc-head .pc-actions button[aria-label='模型文件与影片'] {
+  background: var(--pc-selected);
+  color: var(--signal);
+}
+.pw-editor .pc-actions .aw-switch {
+  margin-left: 5px;
+  border: 1px solid var(--line);
+  color: var(--signal);
+}
+.pw-editor .pc-history-detail {
+  padding: 2px 9px 9px;
+}
+.pw-editor .pc-history-detail p {
+  font-size: 11px;
+  line-height: 1.5;
+}
+.pw-editor .pc-track button {
+  min-height: 42px;
+}
+@container (max-width: 880px) {
+  .pc-editor .pw-dock {
+    width: var(--pane-dock, 238px);
+  }
+}
+@container (max-width: 675px) {
+  .pw-editor > .studio-divider[data-pane='dock'] {
+    display: none;
+  }
+  .pc-editor .pw-dock {
+    grid-area: auto;
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: min(84%, 290px);
+    box-shadow: 8px 0 30px #0005;
+  }
+  .pw-editor .pc-work .pw-dock .pc-drawer.pc-study {
+    max-height: none;
+    height: auto;
+  }
+  .pw-editor .pc-history-detail {
+    max-height: 20dvh;
+  }
+}

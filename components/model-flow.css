@@ -1,0 +1,652 @@
+.mf-editor {
+  --mf-geometry: var(--signal);
+  --mf-number: color-mix(in srgb, #39c9e8 76%, var(--text));
+  --mf-line: color-mix(in srgb, var(--text) 15%, var(--panel));
+  position: absolute;
+  inset: 48px 0 0;
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  isolation: isolate;
+  font:
+    12px/1.45 'Segoe UI',
+    'Microsoft YaHei UI',
+    sans-serif;
+  background: var(--workspace);
+  color: var(--text);
+  container-type: inline-size;
+}
+.mf-editor :is(button, input, select) {
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+  outline-color: var(--signal);
+}
+.mf-editor button {
+  cursor: pointer;
+}
+.mf-editor button:disabled {
+  cursor: default;
+  opacity: 0.47;
+}
+.mf-editor svg:not(.mf-wires) {
+  height: 14px;
+  width: 14px;
+  flex: none;
+}
+.mf-editor :is(.mf-bar, .mf-status, .mf-inspector, .mf-menu) button,
+.mf-zoom button,
+.mf-error button,
+.mf-link-tip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 1px solid var(--mf-line);
+  border-radius: 4px;
+  background: var(--panel);
+  white-space: nowrap;
+}
+.mf-editor button:not(:disabled):hover,
+.mf-editor button[aria-pressed='true'] {
+  color: var(--signal);
+  border-color: var(--signal-border);
+  background: var(--signal-soft);
+}
+.mf-editor button.mf-main,
+.mf-editor button.mf-main:not(:disabled):hover {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: transparent;
+  font-weight: 600;
+}
+.mf-editor button.mf-main:not(:disabled):hover {
+  filter: brightness(0.92);
+}
+.mf-bar,
+.mf-status,
+.mf-inspector > header,
+.mf-zoom,
+.mf-node-head,
+.mf-foot,
+.mf-line,
+.mf-field,
+.mf-measure,
+.mf-number > div,
+.mf-number > label,
+.mf-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.mf-bar,
+.mf-status {
+  background: var(--panel);
+  padding: 8px 10px;
+  min-height: 44px;
+  border-bottom: 1px solid var(--line);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.mf-bar > b {
+  margin-inline: 4px 9px;
+  white-space: nowrap;
+}
+.mf-bar button,
+.mf-status button {
+  flex: none;
+}
+.mf-space {
+  flex: 1;
+}
+.mf-status {
+  border-bottom: 0;
+  border-top: 1px solid var(--line);
+}
+.mf-status span {
+  color: var(--muted-text);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.mf-status output {
+  color: var(--signal);
+  font-size: 11px;
+}
+.mf-status .mf-dest {
+  max-width: 42%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  justify-content: flex-start;
+}
+.mf-body-grid {
+  display: grid;
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.mf-body-grid[data-panel='true'] {
+  grid-template-columns: minmax(0, 1fr) var(
+      --pane-inspector,
+      clamp(250px, 25vw, 305px)
+    );
+}
+.mf-board {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background-image: radial-gradient(
+    circle,
+    var(--mf-line) 1px,
+    transparent 1.3px
+  );
+  background-color: var(--workspace);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+.mf-board:active {
+  cursor: grabbing;
+}
+.mf-plane {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+.mf-wires {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--mf-geometry);
+  stroke-width: 2;
+}
+.mf-wires path {
+  opacity: 0.66;
+}
+.mf-wires path[data-selected='true'] {
+  opacity: 1;
+  stroke-width: 2.4;
+}
+.mf-wires .is-data {
+  stroke: var(--mf-number);
+  stroke-dasharray: 6 4;
+}
+.mf-wires .is-history {
+  stroke: var(--muted-text);
+  stroke-dasharray: 2 4;
+}
+.mf-node {
+  position: absolute;
+  border-radius: 7px;
+  box-shadow: 0 6px 24px #0002;
+  outline: 1px solid var(--mf-line);
+  background: var(--panel);
+  min-height: 148px;
+}
+.mf-node[data-selected='true'] {
+  outline: 2px solid var(--signal);
+  z-index: 1;
+}
+.mf-node[data-invalid='true'] {
+  outline-color: var(--danger);
+}
+.mf-node[data-output='true'] .mf-node-head svg {
+  color: var(--signal);
+}
+.mf-node-head {
+  background: var(--raised);
+  border-radius: 7px 7px 0 0;
+  width: 100%;
+  height: 34px;
+  cursor: move !important;
+  padding: 0 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+.mf-node-head b {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  font-size: 12px;
+}
+.mf-node-head svg,
+.mf-node-head small,
+.mf-foot small {
+  color: var(--muted-text);
+}
+.mf-node-head small {
+  font:
+    11px Consolas,
+    monospace;
+  letter-spacing: 0.04em;
+}
+.mf-body {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: left;
+  border-radius: 0 0 7px 7px;
+}
+.mf-editor .mf-node .mf-body:hover {
+  color: inherit;
+  background: var(--panel);
+}
+.mf-mini,
+.mf-invalid,
+.mf-body > b {
+  height: 78px;
+  margin: 0 27px;
+  width: calc(100% - 54px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.mf-body > b {
+  font:
+    500 24px Consolas,
+    monospace;
+  color: var(--mf-number);
+}
+.mf-invalid {
+  color: var(--danger);
+}
+.mf-field,
+.mf-foot {
+  height: 21px;
+  padding: 0 12px 0 16px;
+  justify-content: space-between;
+  color: var(--muted-text);
+  font-size: 11px;
+}
+.mf-field em {
+  font:
+    12px Consolas,
+    monospace;
+  color: var(--text);
+}
+.mf-foot {
+  display: flex;
+  height: 30px;
+  border-top: 1px solid var(--line);
+  padding-inline: 10px;
+  margin-top: 5px;
+}
+.mf-foot small {
+  font-size: 11px;
+}
+.mf-editor .mf-node :is(.mf-in, .mf-out) {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font:
+    11px Consolas,
+    monospace;
+  height: 21px;
+  transform: translateY(-50%);
+  color: var(--mf-geometry);
+  padding-inline: 4px;
+  background: transparent;
+  cursor: crosshair;
+}
+.mf-editor .mf-node .is-data {
+  color: var(--mf-number);
+}
+.mf-in {
+  left: -10px;
+}
+.mf-out {
+  right: -10px;
+}
+.mf-node i {
+  display: block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--panel);
+  border-radius: 100%;
+  background: currentColor;
+  box-shadow: 0 0 0 1px currentColor;
+  flex: none;
+}
+.mf-node button:hover i,
+.mf-node button[aria-pressed='true'] i {
+  transform: scale(1.35);
+}
+.mf-zoom {
+  background: var(--panel);
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.mf-zoom button {
+  border: 0;
+  min-width: 29px;
+  font:
+    11px Consolas,
+    monospace;
+}
+.mf-editor .mf-link-tip {
+  position: absolute;
+  left: 10px;
+  top: 12px;
+  font-size: 11px;
+  box-shadow: 0 4px 18px #0005;
+}
+.mf-board::after {
+  position: absolute;
+  left: 12px;
+  bottom: 21px;
+  content: '●  模型    ·    ƒ  数值     /     拖动端口连线';
+  white-space: pre;
+  pointer-events: none;
+  font-size: 11px;
+  color: var(--muted-text);
+}
+.mf-inspector {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--mf-line);
+  background: var(--panel);
+  overflow: hidden;
+}
+.mf-inspector > header {
+  font-weight: 600;
+  color: var(--signal);
+  padding: 7px 11px;
+  border-bottom: 1px solid var(--line);
+}
+.mf-inspector > header button:first-of-type {
+  margin-left: auto;
+}
+.mf-inspector > header button {
+  font-weight: 400;
+  padding: 4px;
+  color: var(--muted-text);
+  border: 0;
+}
+.mf-panel-body {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.mf-panel-body > * {
+  flex: none;
+}
+.mf-view {
+  position: relative;
+  height: clamp(124px, 21vh, 200px);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.mf-view[data-large='true'] {
+  height: 42vh;
+}
+.mf-view > button,
+.mf-view > small {
+  position: absolute;
+  right: 5px;
+  top: 5px;
+}
+.mf-view > small {
+  top: auto;
+  bottom: 5px;
+  left: 5px;
+  right: auto;
+  padding: 2px 6px;
+  background: var(--panel);
+  color: var(--muted-text);
+  pointer-events: none;
+}
+.mf-panel-body p {
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--muted-text);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.mf-panel-body [role='alert'],
+.mf-error {
+  color: var(--danger);
+}
+.mf-measure {
+  justify-content: space-between;
+  font:
+    11px Consolas,
+    monospace;
+  color: var(--muted-text);
+  flex-wrap: wrap;
+}
+.mf-measure b {
+  color: var(--text);
+  font-weight: 500;
+}
+.mf-line {
+  display: grid;
+  grid-template-columns: 53px minmax(0, 1fr);
+  font-size: 11px;
+  color: var(--muted-text);
+}
+.mf-axis {
+  display: flex;
+  gap: 4px;
+}
+.mf-axis button {
+  flex: 1;
+}
+.mf-inspector :is(input, select) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  font-size: 12px;
+  min-height: 29px;
+  padding: 4px 6px;
+  background: var(--workspace);
+  border: 1px solid var(--mf-line);
+  border-radius: 4px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+}
+.mf-inspector input[type='range'] {
+  min-height: 14px;
+  accent-color: var(--signal);
+  margin: 0;
+  padding: 0;
+}
+.mf-number {
+  background: var(--raised);
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mf-number b {
+  flex: 1;
+  font-size: 11px;
+}
+.mf-number > div input {
+  width: 45%;
+  text-align: right;
+}
+.mf-number > label,
+.mf-number output {
+  color: var(--mf-number);
+  font-size: 11px;
+}
+.mf-number output {
+  font:
+    13px Consolas,
+    monospace;
+}
+.mf-number > div button {
+  min-width: 29px;
+  color: var(--mf-number);
+}
+.mf-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  background: none !important;
+  cursor: default !important;
+}
+.mf-menu {
+  position: absolute;
+  z-index: 11;
+  display: flex;
+  flex-direction: column;
+  min-width: 178px;
+  max-width: 80%;
+  padding: 5px;
+  top: 44px;
+  left: 12px;
+  background: var(--panel);
+  border: 1px solid var(--mf-line);
+  border-radius: 5px;
+  box-shadow: 0 8px 40px #0006;
+  max-height: calc(100% - 65px);
+  overflow: auto;
+}
+.mf-menu-export {
+  left: auto;
+  right: 10px;
+}
+.mf-editor .mf-menu button {
+  justify-content: flex-start;
+  min-height: 31px;
+  border-color: transparent;
+}
+.mf-menu small {
+  color: var(--muted-text);
+  font-size: 11px;
+  padding: 7px;
+}
+.mf-error {
+  position: absolute;
+  left: 12px;
+  bottom: 53px;
+  max-width: calc(100% - 24px);
+  padding: 8px;
+  background: var(--panel);
+  border: 1px solid var(--danger);
+  z-index: 12;
+}
+.mf-error button {
+  margin-left: auto;
+}
+@container (max-width:870px) {
+  .mf-bar > b {
+    display: none;
+  }
+  .mf-inspector {
+    font-size: 11px;
+  }
+  .mf-editor .mf-bar {
+    gap: 3px;
+    padding-inline: 6px;
+  }
+  .mf-editor .mf-bar button {
+    padding-inline: 6px;
+  }
+}
+@container (max-width:710px) {
+  .mf-body-grid > .studio-divider {
+    display: none;
+  }
+  .mf-body-grid[data-panel='true'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mf-body-grid[data-panel='true'] .mf-inspector {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 7;
+    width: min(78%, 285px);
+    box-shadow: -6px 0 20px #0005;
+  }
+  .mf-status > span:not(.mf-space) {
+    display: none;
+  }
+  .mf-bar {
+    flex-wrap: wrap;
+  }
+  .mf-bar .mf-space {
+    display: none;
+  }
+  .mf-board::after {
+    display: none;
+  }
+  .mf-editor .mf-bar button {
+    font-size: 11px;
+    padding-inline: 4px;
+  }
+}
+@container (max-width:520px) {
+  .mf-menu {
+    top: 76px;
+    max-height: calc(100% - 84px);
+  }
+  .mf-status output {
+    display: none;
+  }
+}
+
+.mf-number .mf-range {
+  justify-content: space-between;
+  color: var(--muted-text);
+  font:
+    11px Consolas,
+    monospace;
+}
+.mf-inspector summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--muted-text);
+}
+.mf-bounds {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding-top: 7px;
+  font-size: 11px;
+}
+.mf-bounds label {
+  min-width: 0;
+}
+.mf-editor .mf-menu button:focus-visible,
+.mf-editor .mf-node button:focus-visible {
+  outline: 1px solid var(--signal);
+}
+
+.mf-editor button.mf-problem {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.mf-inspector .mf-bounds > div {
+  min-width: 0;
+}

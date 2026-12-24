@@ -1,47 +1,41 @@
 # Adify
 
-Adify 是一款本地桌面创作工具。把文字、图片和视频帧放在同一张画布上，连接到模型卡片，就能在自由视角和四视图里比较设计。工作台提供界面、建筑、游戏和穿戴设计四种模式。
+用自然语言设计参数化 3D 模型，对比结构方案，调整参数，回放建模过程。
 
-## 启动桌面应用
+![Adify 工作台：左侧为组件参数，中间是 R9 星形发动机的自由视角与四视图，右侧是建模对话，下方是创建快照](./docs/adify.jpg)
 
-使用 Node.js 22.13 或更高版本，推荐 Node.js 24。所有命令均在仓库根目录运行，克隆后无需初始化子模块。
+## 本地试用
 
-~~~sh
+推荐 Node.js 24。在仓库根目录运行：
+
+```sh
 npm ci
-npm run electron:dev
-~~~
+npm run product:offline
+```
 
-Windows PowerShell 若限制脚本执行，请使用 `npm.cmd`。首次安装和启动需要联网下载 Electron、依赖和手势识别资源。未配置 AI 时也可以使用画布和管理模型。
+用浏览器打开 `dist-product/portable/Adify.html`。首次安装需要联网，生成的单文件可离线使用，无需 API Key、Blender 或 Rhino。
 
-## 按需选择建模工具
+## 试做一个书架
 
-| 工具 | 适用场景 | 准备和验证 |
-| --- | --- | --- |
-| Blender | 场景概览、对象编辑、材质与动画 | 安装 Blender 后运行 `npm run blender:check`。Adify 自带桥接脚本，每个工程单独连接。 |
-| RhinoMCP | 读取和编辑 Rhino 文档，保存 3DM 文件 | 安装 Rhino、uv 和 .NET 8 SDK 后运行 `npm run rhino:setup` 与 `npm run rhino:build`。按[插件安装说明](rhinomcp/README.zh-CN.md)注册插件，在 Rhino 中运行 `mcpstart`。 |
-| USD BRep | 精确实体、圆角、布尔运算与 USD 导出 | 安装 uv 后运行 `npm run brep:setup` 和 `npm run brep:check`。内核按指定版本安装到本地 Python 环境。 |
+1. 打开「模式设计」，输入 **设计一个五层书架，宽 1200 毫米，高 1800 毫米**，点击「预览三种方案」。
+2. 对比开放层架、中柱分格和下柜双门。选一个方案，输入 **先安装背板，再安装侧板，层数改为七层，最后加装铭牌**，点击「按要求改流程」。
+3. 检查步骤与参数，确认生成新设计。导出 JSON 可继续编辑，导出 GLB 可查看三维外形。
 
-运行 `npm run integrations:check` 可检查 Blender 和 Rhino 程序路径、列出两端的工具数量，并探测 BRep 内核。可选组件未安装时会提示准备方式。需要三项都就绪时运行 `npm run integrations:check -- --strict`。此检查不打开用户模型，不调用 AI。Rhino 插件是否已在文档中加载，需按[实机测试步骤](GUIDE.md#构建和验证)另行验证。
+「测试库」内置 9 类场景、20 条示例输入。也可以直接打开 **M4 工业离心泵** 或 **R9 星形发动机**，调整零件参数、查看标注并回放装配。案例用于设计研究，不作为加工或性能验证依据。
 
-## 配置与数据
+## 开发
 
-- 图文生成与辅助建模需要在根目录将 `.env.example` 复制为 `.env.local`，填写服务地址、密钥和模型名称。发送前确认所选文字、图片或视频帧允许交给该服务。
-- 源码运行时，模型在 `models/`，测试结果在 `outputs/`。桌面会话使用系统应用数据目录下的 `Adify Workspace`。请用副本测试重要工程。
-- [桌面应用手册](GUIDE.md)包括模型导入、画布操作、平台配置和打包流程。[手势控制](GESTURES.md)介绍摄像头和模型预览。AutoCAD 和 SolidWorks 当前仅生成方案。
+| 命令 | 用途 |
+| --- | --- |
+| `npm run electron:dev` | 启动桌面版，按需配置 GPT 或本机建模工具 |
+| `npm run product:web` | 构建可独立托管的静态网页 |
+| `npm test` | 运行自动化测试 |
+| `npm run pattern:trials` | 生成 60 份示例工程和测试报告 |
 
-## 开发与验证
+离线版使用内置构造与本地指令。桌面版的 GPT 自定义设计需要单独配置；请勿提交密钥或个人工程。
 
-~~~sh
-npm test
-npm run lint
-npx tsc --noEmit
-npm run electron:renderer
-npm run electron:smoke
-npm run interface:check
-~~~
+[使用手册](./GUIDE.md) · [开发与构建](./docs/development.md) · [手势控制](./GESTURES.md) · [第三方组件](./THIRD_PARTY.md)
 
-BRep 环境就绪后，可用 `npm run canvas:check` 验证从画布生成模型、查看五个视角和重新加载的完整流程。部分带 live 的脚本会启动本机软件或调用外部服务，请先阅读手册。
+## 许可
 
-## 授权状态
-
-自有代码的许可证待定。组件来源、保留的许可文本以及发布前的核对项见[第三方组件说明](THIRD_PARTY.md)。
+Adify 自有代码尚未指定开源许可证。第三方组件保留各自的许可与署名。

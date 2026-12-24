@@ -1,0 +1,124 @@
+.pg-panel {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+}
+.pg-panel > header,
+.pg-panel h3,
+.pg-action,
+.pg-row,
+.pg-select,
+.pg-actions,
+.pg-actions button,
+.pg-members button {
+  display: flex;
+  align-items: center;
+}
+.pg-panel > header,
+.pg-select {
+  justify-content: space-between;
+  gap: 6px;
+}
+.pg-panel h3 {
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.pg-panel p {
+  color: var(--quiet, #62685c);
+  line-height: 1.55;
+}
+.pg-action,
+.pg-actions button {
+  gap: 4px;
+  padding: 4px;
+  font-size: 11px;
+}
+.pg-item {
+  border: 1px solid var(--stroke, #d9dbd0);
+  border-radius: 5px;
+  overflow: hidden;
+}
+.pg-row {
+  padding: 2px 4px;
+  background: var(--tint, #f1f2e9);
+}
+.pg-toggle {
+  padding: 5px;
+}
+.pg-toggle[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+.pg-select {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  padding: 5px;
+}
+.pg-select b,
+.pg-members span {
+  overflow-wrap: anywhere;
+}
+.pg-select[aria-pressed='true'],
+.pg-members button[aria-pressed='true'] {
+  color: var(--olive, #516536);
+  background: var(--leaf, #e5ecd8);
+}
+.pg-panel small,
+.pg-form small {
+  color: var(--quiet, #62685c);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.pg-members,
+.pg-checklist {
+  overflow-y: auto;
+  max-height: 180px;
+}
+.pg-members {
+  padding: 3px 6px 3px 18px;
+}
+.pg-members button {
+  width: 100%;
+  gap: 6px;
+  padding: 5px 4px;
+  text-align: left;
+}
+.pg-members button small,
+.pg-checklist small {
+  margin-left: auto;
+}
+.pg-members i,
+.pg-checklist i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+.pg-actions {
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px 5px;
+  border-top: 1px solid var(--stroke, #d9dbd0);
+}
+.pg-form legend {
+  font-size: 12px;
+  padding: 3px 0;
+}
+.pg-checklist {
+  border: 1px solid var(--stroke, #d9dbd0);
+  border-radius: 5px;
+}
+.pg-checklist label {
+  display: flex;
+  gap: 8px;
+  padding: 6px 8px;
+  align-items: center;
+}
+.pg-checklist input {
+  accent-color: var(--olive, #516536);
+}
+.pg-form .pg-error {
+  color: #9b4238;
+}

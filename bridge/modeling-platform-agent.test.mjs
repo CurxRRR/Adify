@@ -43,5 +43,12 @@ await test('platform agent sends task and availability to the configured model',
   assert.equal(payload.model, 'router-model');
   assert.match(payload.input, /创建角色并制作走路动画/);
   assert.match(payload.input, /Blender/);
+  assert.doesNotMatch(payload.input, /autocad|solidworks/i);
   assert.deepEqual(result.recommendations.map(item => item.id), ['blender']);
+});
+
+await test('plan-only adapters cannot enter a confirmed modeling workflow', () => {
+  for (const id of ['autocad', 'solidworks']) {
+    assert.throws(() => validatePlatformRecommendation({ recommendations: [{ id: 'brep' }, { id }] }, statuses), /无效或重复/);
+  }
 });

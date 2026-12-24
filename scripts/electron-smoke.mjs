@@ -17,6 +17,7 @@ const fixtureDirectory = await mkdtemp(path.join(os.tmpdir(), 'adify-smoke-'));
 const environment = {
   ...process.env, ELECTRON_SMOKE_TEST: '1',
   ELECTRON_SMOKE_USER_DATA: path.join(fixtureDirectory, 'user-data'),
+  ELECTRON_SMOKE_REFERENCE_CLIP: path.join(root, 'scripts', 'fixtures', 'reference-motion.webm'),
   MODELING_MODEL_DIRECTORY: path.join(fixtureDirectory, 'models'),
   MODELING_CONFIG_FILE: path.join(fixtureDirectory, '.env.local'),
 };

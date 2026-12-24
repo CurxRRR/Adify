@@ -1,0 +1,38 @@
+/* Dialogs stay in the theme of the workbench that opened them. */
+.ps-dialog {
+  position: fixed; inset: 0; margin: auto; padding: 0; width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 40px);
+  overflow: auto; border: 1px solid var(--line); color: var(--text); background: var(--panel); box-shadow: var(--shadow);
+  font: 13px/1.55 var(--font-geist-sans, system-ui), 'Microsoft YaHei UI', sans-serif;
+}
+.ps-dialog-wide { width: min(820px, calc(100vw - 32px)); }
+.ps-dialog::backdrop { background: #0008; }
+.ps-dialog > header, .primitive-film footer, .primitive-generator footer, .ps-library-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ps-dialog > header { position: sticky; top: 0; z-index: 1; min-height: 42px; padding: 6px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.ps-dialog h2,.ps-dialog h3,.ps-dialog h4 {font-weight:600;}
+.ps-dialog .ps-icon { display: grid; place-items:center; width:28px; height:28px; }
+.ps-dialog svg { width:15px;height:15px;flex:none; }
+.ps-dialog [role=alert] { color: var(--danger); }
+.primitive-generator,.ps-gallery,.primitive-film {padding:16px;}
+.primitive-generator form {display:grid;gap:12px;}
+.primitive-generator label {display:grid;gap:5px;min-width:0;}
+.primitive-generator :is(input,select,textarea) {min-width:0;width:100%;border:1px solid var(--line);background:var(--workspace);padding:6px 8px;color:var(--text);}
+.primitive-generator textarea {min-height:88px;}
+.primitive-generator p,.ps-gallery p,.ps-gallery small {color:var(--muted-text);}
+.primitive-generator footer,.primitive-film footer{margin-top:12px;}
+.primitive-generator button,.ps-dialog .ps-secondary,.primitive-film :is(button,a),.ps-gallery article footer button{padding:5px 10px;border:1px solid var(--line);background:var(--workspace);}
+.ps-dialog .ps-primary {display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:7px 12px;background:var(--primary);color:var(--primary-foreground);border:0;}
+.primitive-result-fields {display:flex;gap:7px;}
+.primitive-result-fields label {flex:1;}
+.primitive-result-list {margin-top:12px;max-height:180px;overflow:auto;}
+.primitive-result-list > div,.ps-gallery article footer,.ps-docs button{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px;border-bottom:1px solid var(--line);}
+.ps-gallery-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:14px;margin-top:10px;}
+.ps-gallery article {display:flex;flex-direction:column;border:1px solid var(--line);}
+.ps-gallery article > div {padding:8px;flex:1;}
+.ps-gallery .ps-poster img {display:block;width:100%;height:auto;aspect-ratio:16/11;object-fit:contain;}
+.ps-gallery h4 {margin:3px 0;}
+.ps-gallery article footer button,.ps-docs button span,.ps-docs button small {display:flex;align-items:center;gap:4px;}
+.ps-library-head {margin:16px 0 8px;}
+.ps-library-head.ps-category-filter{margin-top:0;}
+.ps-category-filter select{max-width:72%;background:var(--workspace);color:var(--text);border:1px solid var(--line);padding:6px;font-size:12px;}
+.ps-docs button {width:100%;text-align:left;}
+.primitive-film video{width:100%;max-height:65vh;}

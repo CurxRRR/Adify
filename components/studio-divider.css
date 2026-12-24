@@ -1,0 +1,125 @@
+/* A larger hit area straddles the one-pixel seam, without adding a gutter. */
+.desktop-shell {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) var(--pane-chat, 316px);
+}
+.desktop-shell[data-library='open'] {
+  grid-template-columns: var(--pane-library, 300px) minmax(0, 1fr) var(
+      --pane-chat,
+      316px
+    );
+}
+.desktop-shell[data-library='closed'] {
+  grid-template-columns: 28px minmax(0, 1fr) var(--pane-chat, 316px);
+}
+.adify-desk .studio-divider {
+  position: absolute;
+  z-index: 9;
+  margin: 0;
+  border: none;
+  background: transparent;
+  touch-action: none;
+  user-select: none;
+  color: var(--soft-text);
+  cursor: col-resize;
+  top: 0;
+  height: 100%;
+  width: 9px;
+  grid-column: -2 / -1;
+  left: 0;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+}
+.studio-divider:is([data-pane='dock'], [data-pane='library']) {
+  grid-column: 1 / 2;
+  left: auto;
+  right: 0;
+  transform: translateX(50%);
+}
+.studio-divider[data-pane='history'] {
+  grid-area: 4 / 2;
+  width: 100%;
+  height: 9px;
+  transform: translateY(-50%);
+  cursor: row-resize;
+  z-index: 6;
+}
+.studio-divider::before,
+.studio-divider::after {
+  content: '';
+  position: absolute;
+  background: currentColor;
+}
+.studio-divider::before {
+  width: 2px;
+  height: 26px;
+  opacity: 0.58;
+}
+.studio-divider::after {
+  width: 1px;
+  height: 100%;
+  opacity: 0;
+}
+.studio-divider[aria-orientation='horizontal']::before {
+  width: 26px;
+  height: 2px;
+}
+.studio-divider[aria-orientation='horizontal']::after {
+  width: 100%;
+  height: 1px;
+}
+.adify-desk .studio-divider:is(:hover, :focus-visible, [data-dragging]) {
+  color: var(--signal);
+  outline: 0;
+}
+.studio-divider:is(:hover, :focus-visible, [data-dragging])::before,
+.studio-divider:is(:hover, :focus-visible, [data-dragging])::after {
+  opacity: 1;
+}
+
+/* Extra timeline height goes to the real 3D thumbnails, not an empty footer. */
+.adify-desk .pw-editor > .pc-history[data-sized] {
+  height: var(--pane-history);
+  max-height: none;
+  container: timeline / size;
+}
+.adify-desk .pw-editor .pc-history[data-sized] .pc-history-detail {
+  display: flex;
+  flex-direction: column;
+  max-height: none;
+  flex: 1;
+}
+.pw-editor .pc-history[data-sized] .pc-history-detail > * {
+  flex: none;
+}
+.adify-desk .pw-editor .pc-history[data-sized] .pc-track {
+  flex: 1 0 57px;
+}
+@container timeline (min-height:153px) {
+  .adify-desk .pw-editor .pc-history .pc-track button {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    min-width: clamp(92px, 58cqh, 185px);
+    gap: 4px;
+    padding: 6px;
+  }
+  .adify-desk .pw-editor .pc-history .pc-track button span {
+    position: relative;
+    contain: size;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+  }
+  .adify-desk .pw-editor .pc-history .pc-track button canvas {
+    position: absolute;
+    inset: 0;
+    object-fit: contain;
+  }
+  .adify-desk .pw-editor .pc-track button em {
+    position: absolute;
+    top: 3px;
+    left: 6px;
+  }
+}

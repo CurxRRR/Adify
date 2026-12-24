@@ -40,9 +40,11 @@ export async function verifyCanvasCardModes(window, output) {
   const point = selector => execute(`const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };`);
   await execute(`
     if (!document.querySelector('[data-canvas-card="spatial"]')) {
+      const settings = document.querySelector('[aria-label="打开设置"], [aria-label="Open settings"]');
+      settings.click(); await wait(100);
       const toggle = document.querySelector('[aria-label="生成几何关系与功能块"], [aria-label="Generate geometry relationships and functional blocks"]');
       check(toggle?.hasAttribute('data-unchecked'), 'Spatial card stays absent until explicitly enabled');
-      toggle.click(); await wait(100);
+      toggle.click(); await wait(100); settings.click(); await wait(100);
       check(document.querySelector('[data-canvas-card="spatial"]'), 'Explicit spatial choice adds the canvas card');
     }
   `);

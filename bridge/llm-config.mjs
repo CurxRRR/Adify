@@ -1,6 +1,23 @@
 import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 
+export const ASTRA_MODEL = 'gpt-6.3-astra';
+
+let sessionModel;
+
+// Desktop only. Bind the successful test to this exact provider and credential;
+// changing the config file must never route an old key to a new endpoint.
+export function useVerifiedModel(model, config) {
+  sessionModel = { model, baseUrl: config.baseUrl, apiKey: config.apiKey };
+}
+
+function provider(values) {
+  return {
+    apiKey: values.LLM_API_KEY || values.OPENAI_API_KEY || '',
+    baseUrl: (values.LLM_BASE_URL || values.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, ''),
+  };
+}
+
 function timeoutValue(value, fallback) {
   const number = Number(value);
   return value !== undefined && String(value).trim() !== '' && Number.isFinite(number) && number > 0
@@ -18,13 +35,22 @@ export function readLocalEnvironment(environment = process.env) {
     if (error.code !== 'ENOENT') throw new Error('无法读取本地 AI 配置');
   }
   Object.assign(values, environment);
+  if (environment === process.env && sessionModel) {
+    const { baseUrl, apiKey } = provider(values);
+    if (sessionModel.baseUrl === baseUrl && sessionModel.apiKey === apiKey) {
+      values.LLM_MODEL_AGENT = values.TEXT_MODEL = sessionModel.model;
+      values.TEXT_API_PROTOCOL = 'responses';
+      values.TEXT_BASE_URL = baseUrl;
+      values.TEXT_API_KEY = apiKey;
+      values.TEXT_CHAT_COMPLETIONS_URL = '';
+    } else sessionModel = undefined;
+  }
   return values;
 }
 
 export function readLlmConfig(environment = process.env) {
   const values = readLocalEnvironment(environment);
-  const apiKey = values.LLM_API_KEY || values.OPENAI_API_KEY || '';
-  const baseUrl = (values.LLM_BASE_URL || values.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+  const { apiKey, baseUrl } = provider(values);
   let url;
   try { url = new URL(baseUrl); }
   catch { throw new Error('AI 接口地址必须是无内嵌凭据的 HTTPS 地址'); }
@@ -40,7 +66,7 @@ export function readLlmConfig(environment = process.env) {
     baseUrl,
     // Modeling agents require the Responses API tool-calling contract. Keep
     // their model independent from the general text/multimodal canvas model.
-    model: values.LLM_MODEL_AGENT?.trim() || values.LLM_MODEL_GENERAL?.trim() || 'gpt-6-astra',
+    model: values.LLM_MODEL_AGENT?.trim() || values.LLM_MODEL_GENERAL?.trim() || ASTRA_MODEL,
     reasoningEffort: effort === 'off' ? 'low' : effort,
     maxRetries: String(values.LLM_MAX_RETRIES ?? '').trim() !== '' && Number.isFinite(parsedRetries) && parsedRetries >= 0 ? Math.min(Math.floor(parsedRetries), 5) : 2,
     requestTimeoutMs,

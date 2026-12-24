@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: 'Adify',
-  description: 'Adify：统一控制 Rhino、Blender、AutoCAD 和 SolidWorks 的本地建模助手',
+  description: 'Adify 提供模型资产管理、多视图预览和创作画布，可通过对话使用 Blender、Rhino 和 BRep 建模。',
 };
 
 export default function RootLayout({

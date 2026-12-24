@@ -1,0 +1,855 @@
+/* These controls live inside a resizable canvas node. Its caption, drag surface,
+   resize handle and external ports remain owned by CanvasCard. */
+.pc-editor {
+  --pc-bg: var(--panel, #fff);
+  --pc-fill: var(--workspace, #f5f5f3);
+  --pc-line: var(--line, #d2d6cf);
+  --pc-ink: var(--text, #20231e);
+  --pc-muted: var(--muted-text, #646a60);
+  --pc-accent: var(--primary, #cef20d);
+  --pc-accent-ink: var(--primary-foreground, #1b201a);
+  --pc-selected: color-mix(in srgb, var(--pc-accent) 17%, var(--pc-bg));
+  --pc-stage-ground: #f4f3ed;
+  --pc-stage-grid: #a8a696;
+  --quiet: var(--pc-muted);
+  --stroke: var(--pc-line);
+  --tint: var(--pc-fill);
+  --olive: var(--pc-ink);
+  --leaf: var(--pc-selected);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--pc-bg);
+  color: var(--pc-ink);
+  container-type: inline-size;
+  font:
+    12px/1.45 'Segoe UI',
+    'Microsoft YaHei UI',
+    'PingFang SC',
+    sans-serif;
+}
+.theme-dark .pc-editor {
+  --pc-stage-ground: #20221f;
+  --pc-stage-grid: #7e827c;
+  color-scheme: dark;
+}
+.theme-light .pc-editor {
+  color-scheme: light;
+}
+.pc-editor :where(button, select, input, output) {
+  font: inherit;
+}
+.pc-editor :where(button, summary, a) {
+  cursor: pointer;
+}
+.pc-editor :where(button) {
+  margin: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+}
+.pc-editor :where(button:disabled) {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+.pc-editor :where(button, input, select, summary, a):focus-visible {
+  outline: 1px solid var(--pc-accent);
+  outline-offset: -1px;
+}
+.pc-editor :where(h2, h3, h4, p, ul, fieldset) {
+  margin: 0;
+}
+.pc-editor :where(fieldset) {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+}
+.pc-editor :where(button > svg, a > svg, summary > svg) {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  stroke-width: 1.65;
+}
+.pc-editor
+  :where(
+    .pc-drawer-content,
+    .pc-history-detail,
+    .pc-track,
+    .ps-formulas,
+    .ps-graph-scroll
+  ) {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--pc-muted) 46%, transparent)
+    transparent;
+  overscroll-behavior: contain;
+}
+.pc-head,
+.pc-history-head,
+.pc-drawer-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-width: 0;
+  padding: 3px 5px;
+  background: var(--pc-bg);
+}
+.pc-head {
+  min-height: 32px;
+  border-bottom: 1px solid var(--pc-line);
+}
+.pc-editor .pc-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 3px;
+  text-align: left;
+}
+.pc-name b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 620;
+}
+.pc-name > svg:last-child {
+  width: 11px;
+  height: 11px;
+  color: var(--pc-muted);
+}
+.pc-top-version {
+  color: var(--pc-muted);
+  font:
+    10px/1.1 Consolas,
+    monospace;
+}
+.pc-actions,
+.pc-tools,
+.pc-history-head > div {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.pc-actions {
+  margin-left: auto;
+}
+.pc-actions button,
+.pc-tools button,
+.pc-drawer-head > button,
+.pc-history-head > div > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 3px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+}
+.pc-actions button > span {
+  font-size: 11px;
+}
+.pc-editor
+  :where(.pc-actions, .pc-tools, .pc-history-head > div)
+  button:hover:not(:disabled),
+.pc-editor .pc-name:hover:not(:disabled),
+.pc-editor .pc-drawer-head > button:hover {
+  background: var(--pc-selected);
+}
+.pc-editor .pc-actions button[aria-pressed='true'],
+.pc-editor .pc-tools button[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--pc-accent) 65%, var(--pc-line));
+  background: var(--pc-selected);
+}
+.pc-work {
+  position: relative;
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.pc-view {
+  container-type: inline-size;
+  flex: 1;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.pc-tools {
+  position: absolute;
+  z-index: 1;
+  top: 7px;
+  left: 7px;
+  padding: 2px;
+  border: 1px solid var(--pc-line);
+  background: var(--pc-bg);
+  box-shadow: 0 1px 6px #0002;
+}
+.pc-tools button {
+  min-width: 22px;
+  min-height: 22px;
+}
+.pc-tools .pc-studio {
+  font-size: 11px;
+  gap: 4px;
+  padding-inline: 6px;
+}
+.pc-editor .pc-view .pc-render-tools {
+  left: auto;
+  right: 7px;
+}
+@container (max-width: 385px) {
+  .pc-tools .pc-studio span {
+    display: none;
+  }
+}
+@container (max-width: 336px) {
+  .pc-tools {
+    max-width: calc(100% - 16px);
+    flex-wrap: wrap;
+  }
+  .pc-editor .pc-view .pc-render-tools {
+    top: 56px;
+  }
+}
+.pc-selection {
+  position: absolute;
+  bottom: 6px;
+  right: 6px;
+  pointer-events: none;
+  max-width: 77%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--pc-muted);
+  font-size: 10px;
+  background: var(--pc-bg);
+  padding: 2px 5px;
+}
+.pc-empty {
+  position: absolute;
+  top: 52%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: var(--pc-muted);
+}
+.pc-editor .pc-empty button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--pc-bg);
+  color: var(--pc-ink);
+  border: 1px solid var(--pc-line);
+  padding: 6px 9px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.pc-drawer {
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: clamp(192px, 40%, 254px);
+  min-height: 0;
+  border-left: 1px solid var(--pc-line);
+  background: var(--pc-bg);
+  color: var(--pc-ink);
+}
+.pc-drawer.pc-wide {
+  width: min(70%, 650px);
+}
+.pc-drawer-head {
+  justify-content: space-between;
+  min-height: 29px;
+  padding: 2px 5px 2px 9px;
+  border-bottom: 1px solid var(--pc-line);
+  font-size: 11px;
+}
+.pc-drawer-head > button {
+  min-width: 21px;
+  min-height: 21px;
+}
+.pc-drawer-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px;
+}
+.pc-drawer-content > fieldset {
+  min-width: 0;
+}
+.pc-editor .ps-tree {
+  --ps-ink: var(--pc-ink);
+  --ps-dim: var(--pc-muted);
+  --ps-active: var(--pc-ink);
+  --ps-active-wash: var(--pc-selected);
+}
+.pc-editor .ps-tree-row:hover {
+  background: var(--pc-selected);
+}
+.pc-editor .ps-tree-row {
+  padding-right: 2px;
+}
+.pc-editor .ps-tree-part {
+  gap: 4px;
+}
+.pc-editor .ps-tree-part > svg {
+  width: 12px;
+  height: 12px;
+  color: var(--pc-muted);
+}
+.pc-editor .ps-graph {
+  --ps-ink: var(--pc-ink);
+  --ps-dim: var(--pc-muted);
+  --ps-active: var(--pc-ink);
+  --ps-active-wash: var(--pc-selected);
+  --ps-edge: var(--pc-line);
+  background-color: var(--pc-fill);
+  background-image: radial-gradient(var(--pc-line) 0.8px, transparent 0.9px);
+}
+.pc-editor .ps-graph :where(.ps-graph-card, .ps-graph-expand, .ps-graph-tools) {
+  border-color: var(--pc-line);
+  background: var(--pc-bg);
+  color: var(--pc-ink);
+}
+.pc-editor .ps-graph-card[data-selected='true'] {
+  border-color: var(--pc-accent);
+  background: var(--pc-selected);
+}
+.pc-editor .ps-graph-edges path {
+  stroke: var(--pc-muted);
+}
+.pc-editor .ps-graph-edges path[data-selected='true'] {
+  stroke: var(--pc-accent);
+}
+.pc-editor .ps-graph-card > .ps-graph-expand {
+  background: var(--pc-bg);
+  border-color: var(--pc-line);
+}
+.pc-form,
+.pc-editor
+  :where(
+    .ps-inspector-form,
+    .ps-multi,
+    .ps-help,
+    .ps-reference-panel,
+    .pg-form,
+    .ps-dialog-form
+  ) {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.pc-form label,
+.pc-editor :where(.ps-field, .ps-strength) {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  color: var(--pc-muted);
+  font-size: 10px;
+}
+.pc-editor :where(input:not([type='checkbox']):not([type='range']), select) {
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  min-height: 25px;
+  border: 1px solid var(--pc-line);
+  border-radius: 2px;
+  padding: 3px 5px;
+  background: var(--pc-fill);
+  color: var(--pc-ink);
+  font-size: 11px;
+}
+.pc-editor input[type='color'] {
+  padding: 2px;
+  cursor: pointer;
+}
+.pc-editor input[type='color']::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.pc-editor input[type='color']::-webkit-color-swatch {
+  border: 0;
+}
+.pc-editor :where(input[type='checkbox'], input[type='range']) {
+  accent-color: var(--pc-accent);
+}
+.pc-dimensions,
+.pc-editor :where(.ps-vector > div, .ps-three, .ps-two) {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.pc-editor .ps-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.pc-form p,
+.pc-editor
+  :where(
+    .ps-help p,
+    .ps-multi p,
+    .ps-reference-panel p,
+    .pg-form p,
+    .ps-formulas p
+  ) {
+  color: var(--pc-muted);
+  font-size: 11px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.pc-editor
+  :where(
+    .ps-help h3,
+    .ps-multi h3,
+    .ps-reference-panel h3,
+    .ps-part-heading h3
+  ) {
+  color: var(--pc-ink);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.pc-editor
+  :where(
+    .pc-apply,
+    .ps-primary,
+    .ps-secondary,
+    .ps-param-button,
+    .ps-delete,
+    .pc-menu button,
+    .pg-action,
+    .pc-linked button,
+    .pc-film a
+  ) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 4px 6px;
+  font-size: 11px;
+}
+.pc-editor :is(.pc-apply, .ps-primary) {
+  color: var(--pc-accent-ink);
+  background: var(--pc-accent);
+  font-weight: 600;
+}
+.pc-editor
+  :is(
+    .ps-secondary,
+    .ps-param-button,
+    .pg-action,
+    .pc-menu button,
+    .pc-linked button,
+    .pc-film a
+  ) {
+  color: var(--pc-ink);
+  border: 1px solid var(--pc-line);
+  background: var(--pc-fill);
+}
+.pc-editor .ps-delete {
+  color: var(--danger, #ae5c49);
+}
+.pc-editor .ps-part-heading,
+.pc-editor .ps-section-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pc-editor .ps-part-symbol > svg {
+  width: 19px;
+  height: 19px;
+}
+.pc-editor .ps-kicker,
+.pc-editor .ps-vector legend {
+  color: var(--pc-muted);
+  font-size: 10px;
+}
+.pc-editor .ps-section-title {
+  border-top: 1px solid var(--pc-line);
+  padding-top: 7px;
+  font-size: 11px;
+  font-weight: 620;
+}
+.pc-editor .ps-section-title > svg {
+  width: 13px;
+  height: 13px;
+}
+.pc-editor .ps-vector label {
+  position: relative;
+  display: block;
+}
+.pc-editor .ps-vector input {
+  padding-left: 18px;
+  padding-right: 2px;
+  font-family: Consolas, monospace;
+}
+.pc-editor .ps-vector input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+}
+.pc-editor .ps-vector label span {
+  position: absolute;
+  z-index: 1;
+  left: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--pc-muted);
+  font-size: 9px;
+  pointer-events: none;
+}
+.pc-editor
+  :where(
+    .ps-formulas summary,
+    .ps-transform summary,
+    .ps-check,
+    .ps-reference-note,
+    .ps-strength span,
+    .pc-linked strong
+  ) {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+}
+.pc-editor :where(.ps-formulas summary, .ps-transform summary) {
+  list-style: none;
+  min-height: 22px;
+  font-weight: 620;
+}
+.pc-editor :where(.ps-formulas summary, .ps-transform summary) svg:last-child,
+.pc-editor .ps-check b,
+.pc-editor .ps-strength b {
+  margin-left: auto;
+}
+.pc-editor :where(.ps-formulas, .ps-transform) {
+  padding: 4px 6px;
+  border: 1px solid var(--pc-line);
+  background: var(--pc-fill);
+}
+.pc-editor .ps-formulas label {
+  display: grid;
+  grid-template-columns: 21px minmax(0, 1fr) minmax(22px, auto);
+  align-items: center;
+  gap: 3px;
+  margin: 3px 0;
+  font:
+    10px Consolas,
+    monospace;
+}
+.pc-editor .ps-formulas output {
+  max-width: 44px;
+  overflow-wrap: anywhere;
+}
+.pc-editor .ps-multi ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  max-height: 75px;
+  overflow: auto;
+  list-style: none;
+  padding: 0;
+}
+.pc-editor .ps-multi li,
+.pc-editor .ps-check b {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+}
+.pc-editor .ps-multi li {
+  padding: 2px 4px;
+  border: 1px solid var(--pc-line);
+}
+.pc-editor :where(.ps-multi li i, .ps-check b i) {
+  width: 8px;
+  height: 8px;
+  border: 1px solid #8885;
+  border-radius: 2px;
+}
+.pc-linked,
+.pc-menu,
+.pc-film {
+  display: grid;
+  gap: 6px;
+}
+.pc-linked {
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--pc-line);
+}
+.pc-linked button,
+.pc-menu button,
+.pc-film a {
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.pc-linked strong > svg {
+  width: 12px;
+  height: 12px;
+}
+.pc-editor .ps-drop {
+  display: grid;
+  place-items: center;
+  gap: 4px;
+  min-height: 66px;
+  padding: 8px;
+  border: 1px dashed var(--pc-line);
+  background: var(--pc-fill);
+  color: var(--pc-ink);
+  overflow-wrap: anywhere;
+}
+.pc-editor .ps-drop img {
+  display: block;
+  max-width: 100%;
+  max-height: 80px;
+  object-fit: contain;
+}
+.pc-editor .ps-drop small,
+.pc-editor .ps-reference-note {
+  color: var(--pc-muted);
+  font-size: 10px;
+}
+.pc-editor .ps-reference-note svg {
+  width: 12px;
+  height: 12px;
+}
+.pc-editor .ps-check {
+  min-height: 22px;
+  border-bottom: 1px solid var(--pc-line);
+}
+.pc-editor .ps-check input {
+  width: 12px;
+  height: 12px;
+}
+.pc-editor .ps-strength input {
+  width: 100%;
+}
+.pc-film video {
+  width: 100%;
+  height: auto;
+  max-height: 220px;
+  object-fit: contain;
+  background: #151715;
+}
+.pc-history {
+  min-height: 0;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  max-height: 43%;
+  border-top: 1px solid var(--pc-line);
+  background: var(--pc-bg);
+}
+.pc-history-head {
+  min-height: 27px;
+  padding-block: 1px;
+  justify-content: space-between;
+}
+.pc-history-head > button {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px;
+  color: var(--pc-muted);
+  font-size: 10px;
+  text-align: left;
+}
+.pc-history-head > button span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--pc-ink);
+}
+.pc-history-head > div > button {
+  min-height: 22px;
+  min-width: 22px;
+}
+.pc-history-detail {
+  min-height: 0;
+  overflow: auto;
+  padding: 3px 6px 6px;
+  border-top: 1px solid var(--pc-line);
+}
+.pc-history-detail > label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--pc-muted);
+  font-size: 10px;
+}
+.pc-history-filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px 0;
+  color: var(--pc-muted);
+  font-size: 10px;
+}
+.pc-history-filter button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 29px;
+  padding: 0 12px;
+  border: 0;
+  color: var(--pc-muted);
+}
+.pc-history-filter button:hover {
+  background: var(--hover);
+  color: var(--signal);
+}
+.pc-history-filter svg {
+  width: 11px;
+  height: 11px;
+}
+.pc-history-notes {
+  padding: 3px 0 1px 12px;
+  font-size: 10px;
+  color: var(--pc-muted);
+  overflow-wrap: anywhere;
+}
+.pc-history-notes li {
+  list-style: disc outside;
+}
+.pc-history-detail > label svg {
+  width: 11px;
+  height: 11px;
+}
+.pc-history-detail select {
+  width: auto;
+  min-height: 19px;
+  padding: 1px;
+}
+.pc-track {
+  position: relative;
+  display: flex;
+  gap: 5px;
+  min-width: 0;
+  overflow: auto;
+  padding: 3px 0;
+}
+.pc-track button {
+  display: flex;
+  flex: 0 0 112px;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 4px 0 0;
+  border: 1px solid var(--pc-line);
+  background: var(--pc-fill);
+  text-align: left;
+}
+.pc-track button[aria-current] {
+  border-color: var(--pc-accent);
+  background: var(--pc-selected);
+}
+.pc-track button span {
+  display: grid;
+  place-items: center;
+  width: 35px;
+  height: 29px;
+  flex: none;
+}
+.pc-track button span > svg {
+  width: 13px;
+  height: 13px;
+}
+.pc-track b,
+.pc-history-detail p {
+  color: var(--pc-muted);
+  font-size: 10px;
+  line-height: 1.4;
+}
+.pc-track button[aria-current] b,
+.pc-history-detail p b {
+  color: var(--pc-ink);
+  font-weight: 600;
+}
+.pc-error {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border-top: 1px solid var(--pc-line);
+  color: var(--danger, #b25344);
+  background: var(--pc-bg);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+.pc-error button {
+  margin-left: auto;
+}
+.pc-editor dialog.ps-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(380px, 90vw);
+  max-height: 78dvh;
+  overflow: auto;
+  height: fit-content;
+  padding: 0;
+  border: 1px solid var(--pc-line);
+  border-radius: 4px;
+  background: var(--pc-bg);
+  color: var(--pc-ink);
+  box-shadow: 0 8px 38px #0004;
+}
+.pc-editor dialog.ps-dialog::backdrop {
+  background: #12150f66;
+}
+.pc-editor .ps-dialog > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--pc-line);
+}
+.pc-editor .ps-dialog h2 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.pc-editor .ps-dialog-form {
+  padding: 12px;
+}
+@container (max-width: 490px) {
+  .pc-drawer {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(215px, 62%);
+    box-shadow: -5px 0 12px #0002;
+  }
+  .pc-drawer.pc-wide {
+    width: 85%;
+  }
+  .pc-head {
+    gap: 2px;
+    padding-inline: 3px;
+  }
+  .pc-actions {
+    gap: 0;
+  }
+  .pc-actions button {
+    min-width: 21px;
+  }
+  .pc-actions button > span,
+  .pc-top-version {
+    display: none;
+  }
+}

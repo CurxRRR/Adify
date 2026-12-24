@@ -28,7 +28,12 @@
     "out/**",
     "build/**",
     "dist/**",
+    "dist-electron/**",
+    "dist-product/**",
+    "outputs/**",
+    "release/**",
     "coverage/**",
+    "public/gesture-runtime/**",
     "public/rhino3dm/**",
     "next-env.d.ts"
   ],

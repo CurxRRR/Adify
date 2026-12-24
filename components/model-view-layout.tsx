@@ -10,9 +10,10 @@ const DEFAULT_LAYOUT: Layout = { ratio: 50, collapsed: null, directions: ['top',
 const DIRECTIONS: CameraView[] = ['perspective', 'top', 'front', 'left', 'right', 'bottom'];
 const clamp = (value: number) => Math.max(25, Math.min(75, value));
 
-function readLayout(key: string): Layout {
+function readLayout(key: string, startWithFreeView: boolean): Layout {
   try {
     const saved = JSON.parse(localStorage.getItem(key) || 'null');
+    if (!saved && startWithFreeView) return {...DEFAULT_LAYOUT, collapsed:'multi'};
     return {
       ratio: Number.isFinite(saved?.ratio) ? clamp(saved.ratio) : 50,
       collapsed: saved?.collapsed === 'free' || saved?.collapsed === 'multi' ? saved.collapsed : null,
@@ -21,7 +22,8 @@ function readLayout(key: string): Layout {
   } catch { return DEFAULT_LAYOUT; }
 }
 
-export function ModelViewLayout({ sessionId, language, compact = false, renderView, overlay }: {
+export function ModelViewLayout({ sessionId, language, compact = false, renderView, overlay, startWithFreeView = false }: {
+  startWithFreeView?: boolean;
   sessionId: string;
   language: 'zh' | 'en';
   compact?: boolean;
@@ -33,7 +35,7 @@ export function ModelViewLayout({ sessionId, language, compact = false, renderVi
   const pointer = useRef<number | null>(null);
   const id = useId();
   const storageKey = `adify.model-views.v1.${sessionId}`;
-  const [layout, setLayout] = useState(() => readLayout(storageKey));
+  const [layout, setLayout] = useState(() => readLayout(storageKey,startWithFreeView));
   const [saveFailed, setSaveFailed] = useState(false);
   const [resizing, setResizing] = useState(false);
   useEffect(() => {
